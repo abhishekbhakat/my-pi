@@ -54,6 +54,34 @@
         }
       }
     },
+    "antigravity": {
+      "modelOverrides": {
+        "gemini-4-neon": {
+          "contextWindow": 262144
+        },
+        "gemini-4-carbon": {
+          "contextWindow": 262144
+        },
+        "gemini-4-hydrogen": {
+          "contextWindow": 262144
+        },
+        "gemini-pro-orchestrator-neon": {
+          "contextWindow": 262144
+        },
+        "gemini-pro-orchestrator": {
+          "contextWindow": 262144
+        },
+        "gemini-pro-orchestrator-argon": {
+          "contextWindow": 262144
+        },
+        "gemini-3-8-flash": {
+          "contextWindow": 262144
+        },
+        "gemini-3-1-pro": {
+          "contextWindow": 262144
+        }
+      }
+    },
     "cursor": {
       "modelOverrides": {
         "composer-2.5": {

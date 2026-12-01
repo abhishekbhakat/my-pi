@@ -62,7 +62,8 @@
   },
   "packages": [
     "npm:pi-cursor-sdk",
-    "npm:pi-muse-provider"
+    "npm:pi-muse-provider",
+    "npm:@estebanforge/pi-antigravity-bridge"
   ],
   "collapseChangelog": true,
   "deviceId": "2d341a24-08f8-459c-b97b-bdf52a88cfaf",
