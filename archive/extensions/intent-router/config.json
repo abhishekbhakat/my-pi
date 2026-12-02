@@ -17,7 +17,7 @@
       "id": ""
     },
     "instruction.code.basic": {
-      "provider": "runinfra",
+      "provider": "rightnow",
       "id": "deepseek-v4-flash"
     },
     "instruction.code.adv": {
@@ -25,7 +25,7 @@
       "id": ""
     },
     "instruction.ops.basic": {
-      "provider": "runinfra",
+      "provider": "rightnow",
       "id": "deepseek-v4-flash"
     },
     "instruction.ops.adv": {
@@ -33,7 +33,7 @@
       "id": ""
     },
     "instruction.terminal.readonly": {
-      "provider": "runinfra",
+      "provider": "rightnow",
       "id": "deepseek-v4-flash"
     },
     "instruction.terminal.basic": {

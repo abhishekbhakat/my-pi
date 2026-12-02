@@ -1,7 +1,7 @@
 {
   "providers": {
-    "runinfra": {
-      "baseUrl": "https://api.runinfra.ai/v1",
+    "rightnow": {
+      "baseUrl": "https://api.rightnowai.co/v1",
       "api": "openai-completions",
       "headers": {
         "X-Client-Request-Id": "!uuidgen"
@@ -16,7 +16,7 @@
       "models": [
         {
           "id": "glm-5-3-flash",
-          "name": "GLM 5.3 Flash (RunInfra)",
+          "name": "GLM 5.3 Flash",
           "reasoning": true,
           "input": [
             "text"
@@ -34,6 +34,31 @@
           },
           "compat": {
             "thinkingFormat": "zai"
+          }
+        },
+        {
+          "id": "rightnow-writing-1",
+          "name": "RightNow Writing 1.0",
+          "reasoning": true,
+          "input": [
+            "text"
+          ],
+          "cost": {
+            "input": 0.2,
+            "output": 0.8,
+            "cacheRead": 0.02,
+            "cacheWrite": 0
+          },
+          "contextWindow": 262144,
+          "maxTokens": 131072,
+          "thinkingLevelMap": {
+            "off": "none",
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": "xhigh",
+            "max": "max"
           }
         }
       ]
@@ -208,6 +233,24 @@
       ]
     },
     "openrouter": {
+      "models": [
+        {
+          "id": "amazon/ergo-1.0",
+          "name": "Amazon Ergo",
+          "reasoning": true,
+          "input": [
+            "text"
+          ],
+          "contextWindow": 262144,
+          "maxTokens": 131072,
+          "cost": {
+            "input": 1,
+            "output": 3,
+            "cacheRead": 0.03,
+            "cacheWrite": 0
+          }
+        }
+      ],
       "modelOverrides": {
         "meta/muse-ember": {
           "contextWindow": 262144,

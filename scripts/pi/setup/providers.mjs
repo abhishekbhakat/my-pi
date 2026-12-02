@@ -15,7 +15,10 @@ export const PROVIDER_PRIORITY = [
 ];
 
 // API keys setup can read from the environment instead of prompting.
-export const PROVIDER_ENV_KEYS = { refuseless: ["REFUSELESS_API_KEY"] };
+export const PROVIDER_ENV_KEYS = {
+  refuseless: ["REFUSELESS_API_KEY"],
+  rightnow: ["RIGHTNOW_API_KEY"],
+};
 
 // Local CLI bridges: no API key in setup; auth is the CLI login on PATH.
 export const CLI_PROVIDERS = new Set(["mistral-vibe-cli"]);
