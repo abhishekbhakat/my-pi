@@ -3,7 +3,8 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { die } from "../errors.mjs";
 import { exists } from "../fs/read-write.mjs";
-import { REPO_AGENT, REPO_ROOT, SCRIPT_DIR } from "../paths.mjs";
+import { HOME_AGENT, REPO_AGENT, REPO_ROOT, SCRIPT_DIR } from "../paths.mjs";
+import { packageEntryName } from "../setup/model-packages.mjs";
 import { commandOnPath, run } from "./run.mjs";
 
 const PI_PKG = "@earendil-works/pi-coding-agent";
@@ -64,6 +65,39 @@ export function updatePiAndExtensions() {
     }
   }
   console.log("");
+}
+
+function installedPackagePath(source) {
+  const name = packageEntryName(source);
+  if (!name) return null;
+  return path.join(HOME_AGENT, "npm", "node_modules", ...name.split("/"));
+}
+
+/**
+ * Uninstall a package through Pi's package manager. `pi remove` removes the
+ * npm payload and then filters the settings entry; when the staged settings
+ * already dropped that entry it may exit non-zero, so trust the package path.
+ */
+export function removePiPackage(source, { log = console.log } = {}) {
+  const pkgPath = installedPackagePath(source);
+  if (pkgPath && !exists(pkgPath)) {
+    log(`  ${source} already uninstalled.`);
+    return { removed: false, skipped: true };
+  }
+  const pi = piBinary();
+  if (!pi) {
+    log(`  WARNING: pi binary not found; cannot uninstall ${source}.`);
+    return { removed: false, warning: "pi binary not found" };
+  }
+  const result = run(pi, ["remove", source], REPO_ROOT, {
+    label: `pi remove ${source}`,
+  });
+  if (pkgPath ? !exists(pkgPath) : result.status === 0) {
+    log(`  Uninstalled ${source}.`);
+    return { removed: true, status: result.status };
+  }
+  log(`  WARNING: pi remove ${source} failed (status ${result.status ?? "unknown"}); package still installed.`);
+  return { removed: false, status: result.status, warning: "uninstall failed" };
 }
 
 export function prependBunBin() {

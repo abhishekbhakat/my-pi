@@ -6,7 +6,13 @@ import { exists } from "../fs/read-write.mjs";
 import { copyDirReplace, rmTree } from "../fs/tree.mjs";
 import { HOME_AGENT, INSTALL_ROOT, REPO_AGENT, REPO_ROOT } from "../paths.mjs";
 import { stageAgentTree } from "../setup/user-profile.mjs";
-import { ensureBunPiCli, ensureRepoExtensionsDeps, extensionInstallSpec, updatePiAndExtensions } from "../toolchain/bun-cli.mjs";
+import {
+  ensureBunPiCli,
+  ensureRepoExtensionsDeps,
+  extensionInstallSpec,
+  removePiPackage,
+  updatePiAndExtensions,
+} from "../toolchain/bun-cli.mjs";
 import { run } from "../toolchain/run.mjs";
 import { mergeAuth } from "./merge-auth.mjs";
 import { ensureBinInPath } from "./bin-path.mjs";
@@ -84,6 +90,17 @@ export function install(flags) {
       fs.copyFileSync(src, path.join(HOME_AGENT, file));
       console.log(`  Copied ${file}`);
       copied += 1;
+    }
+    const packageActions = Array.isArray(staged.packageActions) ? staged.packageActions : [];
+    if (!flags.configOnly && packageActions.length) {
+      console.log("\n[model-gated packages]");
+      for (const entry of packageActions) {
+        if (entry?.action !== "remove" || typeof entry.source !== "string") continue;
+        removePiPackage(entry.source);
+      }
+      console.log("");
+    } else if (flags.configOnly && packageActions.length) {
+      console.log("\n[model-gated packages] skipped (--config-only).\n");
     }
     console.log("\n[bin]");
     const binDir = path.join(HOME_AGENT, "bin");

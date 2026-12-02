@@ -45,6 +45,7 @@ make setup
 
 - **No lasting git branch, no clean-tree requirement.** Setup never writes tracked files: API keys go to repo `.pi/agent/auth.json` (gitignored, mode 600) and personalization to `userprofile.json` (gitignored). A dirty worktree is fine; your uncommitted edits stay untouched.
 - `make install` copies through a temp staging dir and merges `userprofile.json` there (settings, deciders, capability models). Your checkout stays clean so you can `git pull` on main. A missing or malformed profile never blocks install; affected sections fall back to repo defaults with a warning. `userprofile.json` is plain JSON and safe to edit by hand; re-run `make setup` to regenerate it.
+- The Antigravity bridge package is model-gated. When `userprofile.json` has a valid `settings.enabledModels` with no `antigravity/...` entry (or global `*`), staging drops `npm:@estebanforge/pi-antigravity-bridge` from `packages`, so the extension does not load, and normal `make install` runs `pi remove` to uninstall the npm package. `--config-only` leaves the installed package in place. Add an `antigravity/<model>` entry and run `make install` to restore it; `pi update --extensions` reinstalls the package. Profiles without `settings.enabledModels`, invalid lists, and `--no-profile` keep the repo package list unchanged.
 - Escape hatch: `make install ARGS="--no-profile"`.
 - Yes/no prompts default to `n`. Existing keys kept on Enter. Keys never echoed.
 - Needs a TTY. `make setup ARGS="--help"` prints usage.

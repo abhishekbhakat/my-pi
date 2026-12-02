@@ -7,6 +7,12 @@ import { copyDirReplace, rmTree } from "../fs/tree.mjs";
 import { PROFILE_PATCH, REPO_AGENT, REPO_ROOT, USER_PROFILE } from "../paths.mjs";
 import { loadCapabilitySources, planCapabilityEdits } from "./capabilities.mjs";
 import { DECIDER_ROLES } from "./deciders.mjs";
+import {
+  ANTIGRAVITY_PACKAGE,
+  ANTIGRAVITY_PROVIDER,
+  hasAntigravityModel,
+  syncAntigravityPackage,
+} from "./model-packages.mjs";
 import { isOauthEntry, CAP_ROLES, OAUTH_PROVIDERS } from "./providers.mjs";
 import { THINKING_LEVELS } from "./settings-plan.mjs";
 
@@ -122,12 +128,17 @@ function applySettingsProfile(agentDir, settings) {
   if (!parsed.ok) throw new SetupAbort(`settings.json: ${parsed.reason}`);
   const applied = [];
   const skipped = [];
+  const notices = [];
+  const warnings = [];
+  const packageActions = [];
+  let profileEnabledModels = null;
   let next = { ...parsed.data };
   for (const [key, value] of Object.entries(settings)) {
     if (!SETTINGS_KEYS.has(key) || !validSettingsEntry(key, value)) {
       skipped.push(key);
       continue;
     }
+    if (key === "enabledModels") profileEnabledModels = value;
     if (key === "modelThinkingLevels") {
       next = { ...next, modelThinkingLevels: { ...(next.modelThinkingLevels ?? {}), ...value } };
     } else {
@@ -136,10 +147,25 @@ function applySettingsProfile(agentDir, settings) {
     applied.push(key);
   }
   if (!applied.length) throw new SetupAbort("no valid settings keys in profile");
+  // Profile owns model selection: gate the bridge package only when the user
+  // supplied a valid enabledModels list. Other profile shapes keep repo defaults.
+  if (profileEnabledModels) {
+    const gate = syncAntigravityPackage(next);
+    if (gate.warning) warnings.push(gate.warning);
+    if (gate.changed) {
+      next = gate.settings;
+      notices.push(
+        `auto-disabled npm:${ANTIGRAVITY_PACKAGE} (no ${ANTIGRAVITY_PROVIDER} model in enabledModels)`,
+      );
+    }
+    if (!hasAntigravityModel(profileEnabledModels)) {
+      packageActions.push({ action: "remove", source: `npm:${ANTIGRAVITY_PACKAGE}` });
+    }
+  }
   const before = fs.readFileSync(settingsPath, "utf8");
   const after = `${JSON.stringify(next, null, 2)}\n`;
   if (after !== before) writeAtomic(settingsPath, after);
-  return { applied, skipped };
+  return { applied, skipped, notices, warnings, packageActions };
 }
 
 /** Merge profile decider roles/providers onto the agent dir's deciders.json. */
@@ -269,9 +295,10 @@ export function applyUserProfile(
 ) {
   const warnings = [];
   const applied = [];
+  const packageActions = [];
   if (noProfile) {
     log("userprofile.json: skipped (--no-profile)");
-    return { status: "none", applied, warnings };
+    return { status: "none", applied, warnings, packageActions };
   }
   if (!exists(profilePath)) {
     if (exists(path.join(root, "userprofile.patch"))) {
@@ -281,20 +308,20 @@ export function applyUserProfile(
     } else {
       log("no userprofile.json; installing repo .pi/agent as-is");
     }
-    return { status: "none", applied, warnings };
+    return { status: "none", applied, warnings, packageActions };
   }
 
   const parsed = parseJsonObjectFile(profilePath);
   if (!parsed.ok) {
     const message = `userprofile.json ignored: ${parsed.reason}`;
     log(`WARNING: ${message}`);
-    return { status: "none", applied, warnings: [...warnings, message] };
+    return { status: "none", applied, warnings: [...warnings, message], packageActions };
   }
   const profile = parsed.data;
   if (profile.version !== USER_PROFILE_VERSION) {
     const message = `userprofile.json ignored: unsupported version ${JSON.stringify(profile.version)} (expected ${USER_PROFILE_VERSION})`;
     log(`WARNING: ${message}`);
-    return { status: "none", applied, warnings: [...warnings, message] };
+    return { status: "none", applied, warnings: [...warnings, message], packageActions };
   }
   if (exists(path.join(root, "userprofile.patch"))) {
     log("legacy userprofile.patch present but ignored; userprofile.json wins. Delete the patch.");
@@ -310,6 +337,11 @@ export function applyUserProfile(
     if (sectionData === undefined) continue;
     try {
       const result = applier(agentDir, sectionData);
+      for (const entry of result.packageActions ?? []) {
+        if (!packageActions.some((item) => item.action === entry.action && item.source === entry.source)) {
+          packageActions.push(entry);
+        }
+      }
       for (const notice of result.notices ?? []) log(`userprofile.json capabilities ${notice}`);
       for (const warning of result.warnings ?? []) { log(`WARNING: ${warning}`); warnings.push(warning); }
       if (result.applied.length) {
@@ -328,7 +360,7 @@ export function applyUserProfile(
       warnings.push(message);
     }
   }
-  return { status: applied.length ? "applied" : "none", applied, warnings };
+  return { status: applied.length ? "applied" : "none", applied, warnings, packageActions };
 }
 
 /** Refresh the auth section of userprofile.json from an auth.json file (sync). */
@@ -363,7 +395,7 @@ export function syncProfileAuth({
 
 /**
  * Copy repo agent tree to a temp staging dir and apply userprofile.json there.
- * @returns {{ dir: string, agentDir: string, status: "applied"|"none", applied: string[], warnings: string[], cleanup: () => void }}
+ * @returns {{ dir: string, agentDir: string, status: "applied"|"none", applied: string[], warnings: string[], packageActions: { action: string, source: string }[], cleanup: () => void }}
  */
 export function stageAgentTree({
   repoAgent = REPO_AGENT,
