@@ -1,5 +1,5 @@
 {
-  "lastChangelogVersion": "1.7.0",
+  "lastChangelogVersion": "1.8.0",
   "theme": "everforest",
   "quietStartup": true,
   "hideThinkingBlock": false,
@@ -13,11 +13,13 @@
     "kimi-coding/k3.1-pro-highspeed": "low",
     "openai/gpt-6.2-astra": "low",
     "openai/gpt-6.2-sol": "low",
-    "openrouter/meta/muse-ember": "max",
     "anthropic/claude-fable-5-2": "medium",
     "muse/muse-ember-1.0": "max",
     "muse/muse-spark-1.3": "xhigh",
-    "muse/muse-wonder-1.0": "low"
+    "muse/muse-wonder-1.0": "low",
+    "openai/gpt-6.1-sol": "low",
+    "muse/muse-spark-1.3-contributor": "medium",
+    "antigravity/gemini-4-neon": "medium"
   },
   "shellCommandPrefix": "export SKILLS=\"$HOME/.pi/agent/skills\"",
   "steeringMode": "all",
@@ -36,21 +38,20 @@
     "anthropic/claude-sonnet-5-5",
     "muse/muse-ember-1.0",
     "muse/muse-spark-1.3",
+    "muse/muse-spark-1.3-contributor",
     "muse/muse-wonder-1.0",
-    "cursor/composer-2.5",
-    "cursor/grok-4.7@256k:fast",
+    "antigravity/gemini-4-neon",
     "deepseek/deepseek-flash",
     "kimi-coding/k3.1-pro",
     "kimi-coding/k3.1-pro-highspeed",
+    "openai/gpt-6.1-terra",
     "openai/gpt-6.2-astra",
     "openai/gpt-6.2-sol",
-    "openrouter/meta/muse-ember",
-    "openrouter/z-ai/glm-5.3",
-    "openrouter/z-ai/glm-5.3-flashx-legal",
     "refuseless/glm-5.3-abliterated",
-    "refuseless/kimi-k3.1-pro"
+    "refuseless/kimi-k3.1-pro",
+    "rightnow/glm-5-3-flash",
+    "minimax/MiniMax-M4"
   ],
-  "showCacheMissNotices": true,
   "terminal": {
     "showImages": false,
     "clearOnShrink": false
@@ -61,14 +62,18 @@
     "mermaid": "final"
   },
   "packages": [
-    "npm:pi-cursor-sdk",
     "npm:pi-muse-provider",
     "npm:@estebanforge/pi-antigravity-bridge"
   ],
   "collapseChangelog": true,
   "deviceId": "2d341a24-08f8-459c-b97b-bdf52a88cfaf",
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:pi-cursor-sdk\",\"scope\":\"user\"}": "0.5.39",
     "{\"source\":\"npm:pi-muse-provider\",\"scope\":\"user\"}": "0.1.3"
+  },
+  "notices": {
+    "cacheMisses": true,
+    "cacheWarming": true,
+    "compactionCosts": true,
+    "reasoningDrops": true
   }
 }

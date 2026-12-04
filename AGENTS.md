@@ -1,5 +1,13 @@
 # Agent rules for my-pi
 
+## Keep Anthropic as the default
+
+In tracked `.pi/agent/settings.json`, `defaultProvider` stays `anthropic` and `defaultModel` stays an Anthropic model. Do not point either one at another provider, and do not change them while editing settings, `models.json`, or the install flow.
+
+Most people who clone this repo have a Claude Code subscription, so their first session should start on Anthropic. Registering other providers in `models.json` and adding models to `enabledModels` is fine. Moving the default off Anthropic is not.
+
+Untracked `userprofile.json` is personal data and may carry a different default for one machine. Keep that out of the tracked files.
+
 ## Never touch `~/.pi` directly
 
 - Do **not** create, edit, copy, move, or delete anything under `~/.pi` (including `~/.pi/agent/`).

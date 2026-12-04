@@ -107,16 +107,6 @@
         }
       }
     },
-    "cursor": {
-      "modelOverrides": {
-        "composer-2.5": {
-          "contextWindow": 262144
-        },
-        "grok-4.7@256k:fast": {
-          "contextWindow": 262144
-        }
-      }
-    },
     "muse": {
       "modelOverrides": {
         "muse-ember-1.0": {
@@ -286,6 +276,21 @@
           "contextWindow": 262144
         }
       }
+    },
+    "minimax": {
+      "models": [
+        {
+          "id": "MiniMax-M4",
+          "name": "MiniMax-M4",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "contextWindow": 262144,
+          "maxTokens": 131072
+        }
+      ]
     },
     "modal-kimi": {
       "baseUrl": "https://abhishek-avi-bak--ep-kimi-k3-server.us-west.modal.direct/v1",
