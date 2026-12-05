@@ -20,6 +20,12 @@ On the first message of each chat, Pi sends tool names, descriptions, argument s
 
 After a reply, Pi looks for a thinking summary in AGY's local SQLite conversation database under `~/.gemini/antigravity-cli/conversations/`. Pi shows any summary it finds in a thinking block, along with any prose before a tool action block. The summary depends on AGY's database format and when AGY writes the response. Pi does not stream the summary or include thinking blocks when it sends the transcript back to AGY.
 
+## Transcript replay
+
+Pi sends workspace instructions, tool definitions, and tool result text without imposing an input size limit or shortening them. In a fresh AGY chat, Pi sends the latest user message and any messages that follow it before the earlier transcript. Pi labels both sections and keeps messages in chronological order within each section.
+
+AGY can still truncate its input. A probe with Hydrogen at low kept the tail of a roughly 150 KB message and lost it at 200 KB. The model's context window does not guarantee that AGY will accept an individual message of that size.
+
 ## Token usage
 
 AGY reports cumulative conversation counters, which Pi converts to per-request usage and caps cached tokens at the request's prompt count. If Pi requests a correction, it counts output and reasoning across replies and uses the final reply's context size for compaction.

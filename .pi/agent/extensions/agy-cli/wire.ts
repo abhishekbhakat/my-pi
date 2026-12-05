@@ -3,7 +3,6 @@ import { getCurrentSystemPrompt, type JsonObject, type Message, type Tool, type 
 
 export const AGENT = "pi-bridge";
 export const TURN_MS = 240_000;
-export const MAX_INPUT_BYTES = 4 * 1024 * 1024;
 
 const ACTION_FORMAT = 'End a request for Pi actions with one fenced JSON block containing {"tool": "<name>", "args": {...}} or an array of those objects.';
 
@@ -155,27 +154,31 @@ export function parseToolReply(text: string, tools: readonly Tool[]): ToolReply 
 export function inputLine(context: TranscriptContext, cwd: string, toolNotice: string, continuing: boolean) {
 	const messages = context.messages.filter((message) => message.role !== "system");
 	const lastAgyReply = messages.findLastIndex((message) => message.role === "assistant" && message.provider === "agy-cli");
-	const previousReply = continuing ? lastAgyReply : -1;
-	const history = messages.slice(previousReply + 1).map((message) => message.role === "toolResult"
+	const start = continuing ? lastAgyReply + 1 : 0;
+	const replay = start === 0;
+	const latestUser = replay ? messages.findLastIndex((message) => message.role === "user") : -1;
+	const split = latestUser > 0;
+	const history = messages.slice(start).map((message) => message.role === "toolResult"
 		? { role: message.role, ...toolResult(message) }
 		: { role: message.role, content: textParts(message) });
 	const resultIds = messages.slice(lastAgyReply + 1).flatMap((message) => message.role === "toolResult" ? [message.toolCallId] : []);
 	const content = [
 		"Pi is relaying a chat. Its instructions and permitted tools are for Pi, not AGY to execute.",
+		replay && latestUser >= 0
+			? `Latest Pi user message and any subsequent messages (JSON data):\n${JSON.stringify(history.slice(latestUser))}` : "",
 		`Pi workspace instructions:\n${getCurrentSystemPrompt(context.messages)}`,
 		`Pi workspace: ${JSON.stringify(cwd)}`,
 		toolNotice,
-		`Pi ${previousReply < 0 ? "conversation" : "messages since your last reply"} (JSON data):\n${JSON.stringify(history)}`,
+		split ? `Earlier Pi conversation, before the latest user message (JSON data):\n${JSON.stringify(history.slice(0, latestUser))}`
+			: latestUser < 0 ? `Pi ${replay ? "conversation" : "messages since your last reply"} (JSON data):\n${JSON.stringify(history)}` : "",
 		resultIds.length
-			? `Pi returned all available results since your last reply, including refusals, in the JSON above. Tool call IDs: ${JSON.stringify(resultIds)}` : "",
+			? `Pi included tool results, including refusals, in the JSON above. Tool call IDs: ${JSON.stringify(resultIds)}` : "",
 	].filter(Boolean).join("\n\n");
 	return encodeUserText(content);
 }
 
 export function encodeUserText(content: string) {
-	const line = JSON.stringify({ event: "user", message: { content } }) + "\n";
-	if (Buffer.byteLength(line) > MAX_INPUT_BYTES) throw new Error("AGY input exceeds 4 MiB.");
-	return line;
+	return JSON.stringify({ event: "user", message: { content } }) + "\n";
 }
 
 // AGY stores its response protobuf in SQLite, with no published schema for this field.
