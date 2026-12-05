@@ -1,0 +1,11 @@
+{
+  "name": "my-pi-agy-cli",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#agy-cli": "./index.ts",
+    "#agy-cli-bridge": "./bridge.ts",
+    "#agy-cli-process": "./process.ts",
+    "#agy-cli-wire": "./wire.ts"
+  }
+}

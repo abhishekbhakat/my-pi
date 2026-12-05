@@ -48,7 +48,8 @@
     "refuseless/glm-5.3-abliterated",
     "refuseless/kimi-k3.1-pro",
     "rightnow/glm-5-3-flash",
-    "minimax/MiniMax-M4"
+    "minimax/MiniMax-M4",
+    "agy-cli/gemini-4-neon-high"
   ],
   "terminal": {
     "showImages": false,
