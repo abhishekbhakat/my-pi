@@ -24,7 +24,7 @@ export type AgyChat = {
 	ask(request: AgyRequest): Promise<AgyReply>;
 	close(reason?: Error): Promise<void>;
 };
-export type OpenAgy = (model: string, effort: string | undefined, signal: AbortSignal) => Promise<AgyChat>;
+export type OpenAgy = (model: string, signal: AbortSignal) => Promise<AgyChat>;
 
 type Call = {
 	request: AgyRequest;
@@ -167,7 +167,7 @@ async function* lines(stdout: NonNullable<ChildProcess["stdout"]>) {
 	if (tail.trim()) yield tail;
 }
 
-export const openAgy: OpenAgy = async (model, effort, signal) => {
+export const openAgy: OpenAgy = async (model, signal) => {
 	signal.throwIfAborted();
 	const cwd = await mkdtemp(join(await realpath(tmpdir()), "my-pi-agy-"));
 	try {
@@ -177,7 +177,7 @@ export const openAgy: OpenAgy = async (model, effort, signal) => {
 		signal.throwIfAborted();
 		const env = Object.fromEntries(INHERITED_ENV.flatMap((name) =>
 			process.env[name] === undefined ? [] : [[name, process.env[name]]]));
-		const running = spawn("agy", argsFor(model, effort), {
+		const running = spawn("agy", argsFor(model), {
 			cwd, env, stdio: ["pipe", "pipe", "ignore"], detached: process.platform !== "win32", windowsHide: true,
 		});
 		const closed = new Promise<void>((resolve) => running.once("close", () => resolve()));

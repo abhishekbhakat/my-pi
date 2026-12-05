@@ -1,7 +1,7 @@
 import {
 	createAssistantMessageEventStream,
 	getCurrentTools,
-	type Api, type AssistantMessage, type Model, type SimpleStreamOptions, type TranscriptContext, type Usage,
+	type Api, type AssistantMessage, type Model, type ModelThinkingLevel, type SimpleStreamOptions, type TranscriptContext, type Usage,
 } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { bridgeAction, checkBridgeTools, prepareBridge } from "#agy-cli-bridge";
@@ -9,23 +9,31 @@ import { openAgy, type AgyChat, type AgyReply } from "#agy-cli-process";
 import { emptyUsage, encodeUserText, inputLine, object, trailingToolResults, TURN_MS } from "#agy-cli-wire";
 
 const PROVIDER = "agy-cli";
-const EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
-const MODEL_IDS = [
-	"gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-4-neon-medium", "gemini-4-neon-low",
-	"gemini-4-carbon-medium", "gemini-4-carbon-high", "gemini-4-carbon-low",
-	"gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-low",
-	"gemini-pro-orchestrator-neon", "gemini-pro-orchestrator", "gemini-pro-orchestrator-argon",
-	"claude-opus-5-5-low", "claude-opus-5-5-medium", "claude-opus-5-5-high",
-	"claude-sonnet-5-5-low", "claude-sonnet-5-5-medium", "claude-sonnet-5-5-high",
-];
+const CARBON_LEVELS = {
+	off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: null, max: null,
+};
+const EXTENDED_LEVELS = { ...CARBON_LEVELS, xhigh: "xhigh" };
+const MODEL_LEVELS = new Map<string, Record<ModelThinkingLevel, string | null>>([
+	["gemini-4-neon", EXTENDED_LEVELS],
+	["gemini-4-carbon", CARBON_LEVELS],
+	["gemini-4-hydrogen", EXTENDED_LEVELS],
+]);
 
 type TurnState = { lastCallIds?: ReadonlySet<string> };
 
-function modelEffort(options?: SimpleStreamOptions) {
+function resolveAgyModel(modelId: string, options?: SimpleStreamOptions) {
+	const levels = MODEL_LEVELS.get(modelId);
+	if (!levels) throw new Error(`Unknown AGY model: ${modelId}.`);
 	const explicit = options?.metadata?.agyEffort;
-	if (explicit === undefined) return undefined;
-	if (typeof explicit !== "string" || !EFFORTS.has(explicit)) throw new Error("Invalid AGY effort override.");
-	return explicit;
+	if (explicit !== undefined) {
+		if (typeof explicit !== "string" || !Object.values(levels).includes(explicit)) {
+			throw new Error("Invalid AGY effort override.");
+		}
+		return `${modelId}-${explicit}`;
+	}
+	const requested = options?.reasoning ?? "low";
+	const effort = levels[requested] ?? (requested === "max" || requested === "xhigh" ? levels.xhigh ?? levels.high : levels.low);
+	return `${modelId}-${effort}`;
 }
 
 function addCost(total: Usage["cost"], usage: Usage) {
@@ -120,8 +128,7 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy, prepare = pre
 			if (tools.length && !ctx) throw new Error("AGY bridge has no active Pi model registry.");
 			const translate = tools.length && ctx ? await prepare(ctx.modelRegistry, signal) : undefined;
 			signal.throwIfAborted();
-			const effort = modelEffort(options);
-			const key = `${model.id}:${effort ?? ""}`;
+			const key = resolveAgyModel(model.id, options);
 			let connection = standalone ? undefined : mainChat;
 			if (connection && (connection.key !== key || connection.chat.closed)) {
 				mainChat = undefined;
@@ -129,7 +136,7 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy, prepare = pre
 				connection = undefined;
 			}
 			if (!connection) {
-				chat = await launch(model.id, effort, signal);
+				chat = await launch(key, signal);
 				signal.throwIfAborted();
 				connection = { key, chat, seeded: false };
 				if (!standalone) mainChat = connection;
@@ -205,8 +212,8 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy, prepare = pre
 
 	pi.registerProvider(PROVIDER, {
 		name: "Antigravity CLI (draft)", api: PROVIDER, baseUrl: "cli:agy", apiKey: "agy-local-cli",
-		models: MODEL_IDS.map((id) => ({
-			id, name: id, input: ["text"], reasoning: true, contextWindow: 262_144, maxTokens: 16_384,
+		models: Array.from(MODEL_LEVELS, ([id, thinkingLevelMap]) => ({
+			id, name: id, input: ["text"], reasoning: true, thinkingLevelMap, contextWindow: 262_144, maxTokens: 16_384,
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		})),
 		streamSimple,

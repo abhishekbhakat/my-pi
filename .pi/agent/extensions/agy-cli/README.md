@@ -34,4 +34,4 @@ Google receives Pi instructions, transcript excerpts, and relayed tool results. 
 
 From `.pi/agent/extensions`, run `bun agy-cli/smoke.ts` with an authenticated AGY CLI. The test sends synthetic text and prints the raw init and result events. It does not call OpenRouter or install the extension.
 
-The provider has no experimental gate. No model is enabled by default; add one to `enabledModels` or pass `--model agy-cli/<slug>`.
+Select `agy-cli/gemini-4-neon`, `agy-cli/gemini-4-carbon`, or `agy-cli/gemini-4-hydrogen` in Pi. Use Pi's thinking picker to select the AGY variant. All three offer `low`, `medium`, and `high`; Neon and Hydrogen also offer `xhigh`. Changing the effort opens a fresh AGY conversation seeded from the Pi transcript.

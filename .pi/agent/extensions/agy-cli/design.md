@@ -26,7 +26,7 @@ Every claim below carries one tag:
 
 ## E0, end-to-end run, done
 
-Setup: pi headless with a temp agent dir, extension loaded with `-e`, `--tools read`, model `agy-cli/gemini-4-neon-low`, prompt "Read the file <canary> and reply with its exact contents". The OpenRouter key came from an environment variable.
+Setup: pi headless with a temp agent dir, extension loaded with `-e`, `--tools read`, AGY variant `gemini-4-neon-low` (now selected in Pi as `agy-cli/gemini-4-neon` with thinking set to `low`), prompt "Read the file <canary> and reply with its exact contents". The OpenRouter key came from an environment variable.
 
 - Cycle 1: AGY replied "Please read `<canary>` using the `read` tool." as thinking, and the bridge model produced a pi `toolCall` for `read` (`verified-e2e`).
 - Pi executed `read` and returned the canary token.

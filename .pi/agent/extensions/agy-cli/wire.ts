@@ -9,12 +9,11 @@ export function object(value: unknown): Record<string, unknown> | undefined {
 		? value as Record<string, unknown> : undefined;
 }
 
-export function argsFor(model: string, effort?: string) {
+export function argsFor(model: string) {
 	return [
 		"--agent", AGENT, "--print=", "--input-format", "stream-json",
 		"--output-format", "stream-json", "--print-timeout", `${TURN_MS / 1000}s`,
 		"--disable-slash-commands", "--model", model, "--mode", "plan", "--sandbox",
-		...(effort ? ["--effort", effort] : []),
 	];
 }
 
