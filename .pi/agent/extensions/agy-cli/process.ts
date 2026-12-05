@@ -140,6 +140,10 @@ export function connectAgy(
 							const total = event.usage[key] ?? 0;
 							usage[key] = Math.max(0, total - (usageSoFar[key] ?? 0));
 						}
+						const prompt = usage.input;
+						usage.cacheRead = Math.min(usage.cacheRead, prompt);
+						usage.input = prompt - usage.cacheRead;
+						usage.totalTokens = Math.max(usage.totalTokens, prompt + usage.output);
 						usageSoFar = event.usage;
 					}
 					finish(current, conversationId, event.text, usage);

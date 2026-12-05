@@ -275,6 +275,8 @@ export function emptyUsage(): Usage {
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 }
 
+// AGY reports cumulative conversation counters, and cache_read_tokens can grow past the prompt size
+// when AGY runs internal steps. process.ts turns these into per-request usage before Pi sees them.
 function parseUsage(data: Record<string, unknown>): Usage {
 	const count = (key: string) => {
 		const value = data[key];
@@ -282,8 +284,7 @@ function parseUsage(data: Record<string, unknown>): Usage {
 	};
 	return {
 		...emptyUsage(),
-		input: Math.max(0, count("input_tokens") - count("cache_read_tokens")),
-		output: count("output_tokens"), reasoning: count("thinking_tokens"),
+		input: count("input_tokens"), output: count("output_tokens"), reasoning: count("thinking_tokens"),
 		cacheRead: count("cache_read_tokens"), totalTokens: count("total_tokens"),
 	};
 }

@@ -36,7 +36,9 @@ function resolveAgyModel(modelId: string, options?: SimpleStreamOptions) {
 }
 
 function addUsage(total: Usage, usage: Usage) {
-	for (const key of ["input", "output", "cacheRead", "cacheWrite", "totalTokens"] as const) total[key] += usage[key];
+	// Corrections add generation work, but Pi checks context size using the last reply.
+	for (const key of ["input", "cacheRead", "cacheWrite", "totalTokens"] as const) total[key] = usage[key];
+	total.output += usage.output;
 	if (usage.reasoning !== undefined) total.reasoning = (total.reasoning ?? 0) + usage.reasoning;
 	for (const key of ["input", "output", "cacheRead", "cacheWrite", "total"] as const) total.cost[key] += usage.cost[key];
 }
