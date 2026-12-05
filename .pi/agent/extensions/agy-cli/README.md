@@ -1,37 +1,21 @@
 # AGY CLI chat relay
 
-AGY 1.5.24 still advertises native tools, and a benign chat does not prove that AGY cannot use them. E1 and E1b in `design.md` have not run.
+Select `agy-cli/gemini-4-neon`, `agy-cli/gemini-4-carbon`, or `agy-cli/gemini-4-hydrogen` in Pi. Use Pi's thinking picker to select the AGY variant. All three models offer `low`, `medium`, and `high`; Neon and Hydrogen also offer `xhigh`. Pi passes the variant as `--model` without an `--effort` flag.
 
-Design, evidence, experiments, and open questions live in `design.md`.
+## Tool requests
 
-## How it works
+AGY replies in text. To request a Pi tool, AGY ends its reply with one fenced JSON block containing a `{"tool", "args"}` object or an array of those objects for independent actions:
 
-The provider holds one AGY chat for the Pi session. It sends further NDJSON user messages on the same stdin across tool cycles and human turns. If the process exits, Pi opens a fresh chat and seeds it from the current transcript. Both `session_before_compact` and `session_compact` close the process and discard its conversation ID. The next request sends the compacted transcript to a new chat. Abort closes the affected process, and shutdown closes the session chat. Capability calls and requests with tool use disabled get a separate text-only chat.
-
-The extension runs this command from a private temporary directory:
-
-```sh
-agy --agent pi-bridge --print= --input-format stream-json --output-format stream-json --print-timeout 240s --disable-slash-commands --model <slug> --mode plan --sandbox
+```json
+{"tool":"read","args":{"path":"README.md"}}
 ```
 
-The workspace contains a `.agents/agents/pi-bridge.md` definition with `tools: []` and `commandExecutionPolicy: off`. The extension adds no MCP configuration or permission override. It waits for `init.agent` to identify `pi-bridge` and refuses `always-proceed` before sending the transcript. A native AGY tool or subagent event closes the process. That reaction cannot prevent a tool from having already started.
+Pi checks the batch against its active tool list and the declared argument requirements and types in `wire.ts`. Pi runs valid calls through its tool pipeline and returns the results, including refusals. Invalid blocks get up to two corrections per turn. If the block is still invalid, Pi shows AGY's last reply and runs none of its actions. A reply without an action block ends the turn as text. There is no tool-cycle cap.
 
-When Pi tools are active, Pi calls OpenRouter's `qwen/qwen4-35b-a3b:nitro` with reasoning effort `none`. Configure an OpenRouter API key in Pi or set `OPENROUTER_API_KEY`. Pi passes the user's request, AGY's latest message, available tool definitions, and up to three recent Pi tool results. The bridge model may request one Pi tool, send text to AGY, or end the turn. Pi dispatches tool calls through its own pipeline and sends the tool result, including refusals, to AGY as a user message. A human turn can make six AGY requests.
+## Data and permissions
 
-Pi shows each AGY reply in a thinking block and repeats the final reply as the visible answer. Pi hides OpenRouter prose and never converts Pi tool results into thinking blocks. The AGY reply must pass transport checks before Pi displays it.
+Pi configures the AGY agent with `tools: []` and `commandExecutionPolicy: off`, then starts it in plan mode with `--sandbox` and a limited environment. Pi closes the chat if AGY reports a native tool step or subagent step. That check cannot undo an action that started, and the launch flags do not establish OS-level isolation.
 
-## Evidence and limits
+Google receives the workspace instructions, workspace path, tool catalog, and transcript excerpts you send through AGY. Those excerpts can include tool results and refusals. Use a workspace whose contents you can share with Google.
 
-- `verified-1.5.24`: A live `gemini-4-neon-low` run accepted two NDJSON user messages on the same stdin. Both results returned `SUCCESS` with the same conversation ID. The second reply recalled a word from the first prompt. Closing and reopening produced a different ID.
-- `observed-not-proven`: The three benign smoke turns emitted no native tool steps. Both init events still advertised built-ins and reported `request-review`. Neither `tools: []` nor AGY's `--sandbox` proves OS isolation.
-- `verified-e2e`: The OpenRouter model drives pi's native tool calling. A full pi run on 2026-12-05 produced a pi `read` call, relayed the result to AGY, and returned AGY's answer as the visible text.
-- `hypothesis`: The route translates AGY requests reliably beyond the single verified case. Unit tests use a stub bridge model, and the compaction hooks were exercised with a stub.
-- `hypothesis`: AGY can authenticate and chat inside a separately enforced OS sandbox without access to workspace files. E1 and E1b in `design.md` have not run.
-
-Google receives Pi instructions, transcript excerpts, and relayed tool results. OpenRouter receives the data described above. AGY starts with a limited set of environment variables, excluding the OpenRouter key. Do not send real workspace data until you have reviewed what each provider receives and verified containment.
-
-## Reproduce the smoke test
-
-From `.pi/agent/extensions`, run `bun agy-cli/smoke.ts` with an authenticated AGY CLI. The test sends synthetic text and prints the raw init and result events. It does not call OpenRouter or install the extension.
-
-Select `agy-cli/gemini-4-neon`, `agy-cli/gemini-4-carbon`, or `agy-cli/gemini-4-hydrogen` in Pi. Use Pi's thinking picker to select the AGY variant. All three offer `low`, `medium`, and `high`; Neon and Hydrogen also offer `xhigh`. Changing the effort opens a fresh AGY conversation seeded from the Pi transcript.
+See [design.md](design.md) for chat resets and tool catalog delivery.

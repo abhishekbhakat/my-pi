@@ -4,9 +4,8 @@ import {
 	type Api, type AssistantMessage, type Model, type ModelThinkingLevel, type SimpleStreamOptions, type TranscriptContext, type Usage,
 } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { bridgeAction, checkBridgeTools, prepareBridge } from "#agy-cli-bridge";
-import { openAgy, type AgyChat, type AgyReply } from "#agy-cli-process";
-import { emptyUsage, encodeUserText, inputLine, object, trailingToolResults, TURN_MS } from "#agy-cli-wire";
+import { openAgy, type AgyChat } from "#agy-cli-process";
+import { emptyUsage, encodeUserText, inputLine, object, parseToolReply, toolCatalog, trailingToolResults, TURN_MS } from "#agy-cli-wire";
 
 const PROVIDER = "agy-cli";
 const CARBON_LEVELS = {
@@ -19,7 +18,7 @@ const MODEL_LEVELS = new Map<string, Record<ModelThinkingLevel, string | null>>(
 	["gemini-4-hydrogen", EXTENDED_LEVELS],
 ]);
 
-type TurnState = { lastCallIds?: ReadonlySet<string> };
+type TurnState = { corrections: number; lastCallIds?: ReadonlySet<string> };
 
 function resolveAgyModel(modelId: string, options?: SimpleStreamOptions) {
 	const levels = MODEL_LEVELS.get(modelId);
@@ -36,22 +35,26 @@ function resolveAgyModel(modelId: string, options?: SimpleStreamOptions) {
 	return `${modelId}-${effort}`;
 }
 
-function addCost(total: Usage["cost"], usage: Usage) {
-	for (const key of ["input", "output", "cacheRead", "cacheWrite", "total"] as const) total[key] += usage.cost[key];
+function addUsage(total: Usage, usage: Usage) {
+	for (const key of ["input", "output", "cacheRead", "cacheWrite", "totalTokens"] as const) total[key] += usage[key];
+	if (usage.reasoning !== undefined) total.reasoning = (total.reasoning ?? 0) + usage.reasoning;
+	for (const key of ["input", "output", "cacheRead", "cacheWrite", "total"] as const) total.cost[key] += usage.cost[key];
 }
 
 export default function agyCli(pi: ExtensionAPI) {
 	registerAgyCli(pi);
 }
 
-export function registerAgyCli(pi: ExtensionAPI, launch = openAgy, prepare = prepareBridge) {
+export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 	const active = new Set<AbortController>();
 	let session: ExtensionContext | undefined;
 	let main: TurnState | undefined;
-	let mainChat: { key: string; chat: AgyChat; seeded: boolean } | undefined;
+	let mainChat: { key: string; chat: AgyChat; seeded: boolean; toolSignature?: string } | undefined;
 	let busy = false;
 	pi.on("session_start", (_event, ctx) => {
 		session = ctx;
+		main = undefined;
+		return resetChat("Pi session started.");
 	});
 	async function resetChat(reason: string) {
 		const error = new Error(reason);
@@ -87,17 +90,15 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy, prepare = pre
 				busy = false;
 			}
 		}
-		function thinking(reply: AgyReply) {
-			if (!reply.text) return;
+		function thinking(text: string) {
+			if (!text) return;
 			const contentIndex = output.content.length;
 			const part = { type: "thinking" as const, thinking: "" };
 			output.content.push(part);
 			stream.push({ type: "thinking_start", contentIndex, partial: output });
-			for (const delta of reply.deltas) {
-				part.thinking += delta;
-				stream.push({ type: "thinking_delta", contentIndex, delta, partial: output });
-			}
-			stream.push({ type: "thinking_end", contentIndex, content: part.thinking, partial: output });
+			part.thinking = text;
+			stream.push({ type: "thinking_delta", contentIndex, delta: text, partial: output });
+			stream.push({ type: "thinking_end", contentIndex, content: text, partial: output });
 		}
 		function answer(text: string) {
 			if (!text) return;
@@ -114,7 +115,7 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy, prepare = pre
 			const ctx = session;
 			const standalone = typeof options?.metadata?.capability === "string" || options?.disableContinuation || options?.toolChoice === "none";
 			const tools = standalone ? [] : getCurrentTools(context.messages);
-			checkBridgeTools(tools);
+			const catalog = toolCatalog(tools);
 			if (!standalone) {
 				if (busy) throw new Error("AGY chat already has an active Pi turn.");
 				ownsMain = busy = true;
@@ -122,12 +123,9 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy, prepare = pre
 			const results = trailingToolResults(context.messages);
 			const previousCallIds = main?.lastCallIds;
 			const continuation = previousCallIds && results.length > 0 && results.every(({ toolCallId }) => previousCallIds.has(toolCallId));
-			const turn: TurnState = !standalone && continuation && main ? main : {};
+			const turn: TurnState = !standalone && continuation && main ? main : { corrections: 0 };
 			if (!standalone) main = turn;
 			active.add(controller);
-			if (tools.length && !ctx) throw new Error("AGY bridge has no active Pi model registry.");
-			const translate = tools.length && ctx ? await prepare(ctx.modelRegistry, signal) : undefined;
-			signal.throwIfAborted();
 			const key = resolveAgyModel(model.id, options);
 			let connection = standalone ? undefined : mainChat;
 			if (connection && (connection.key !== key || connection.chat.closed)) {
@@ -142,10 +140,19 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy, prepare = pre
 				if (!standalone) mainChat = connection;
 			}
 			chat = connection.chat;
-			let line = inputLine(context, ctx?.cwd ?? process.cwd(), tools, connection.seeded);
-			const cost = emptyUsage().cost;
+			let correction: string | undefined;
 			stream.push({ type: "start", partial: output });
 			for (;;) {
+				const refreshTools = connection.toolSignature !== catalog.signature;
+				const toolNotice = refreshTools ? catalog.full : catalog.names;
+				const plannedLine = correction
+					? encodeUserText([
+						`Pi did not run any actions from your last reply. ${correction} Send a corrected fenced JSON action block, or respond in plain text.`,
+						catalog.names,
+						...(refreshTools ? [catalog.full] : []),
+					].join("\n"))
+					: inputLine(context, ctx?.cwd ?? process.cwd(), toolNotice, connection.seeded);
+				let line = plannedLine;
 				const replacement = await options?.onPayload?.(JSON.parse(line), model);
 				if (replacement !== undefined) {
 					const envelope = object(replacement);
@@ -158,28 +165,18 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy, prepare = pre
 					onEvent: options?.onProviderStreamEvent ? (event) => options.onProviderStreamEvent!(event, model) : undefined });
 				signal.throwIfAborted();
 				connection.seeded = true;
-				addCost(cost, reply.usage);
-				output.usage = { ...reply.usage, cost };
-				let parsed: ReturnType<typeof bridgeAction> | undefined;
-				try {
-					const decision = translate && reply.text.trim() ? await translate({ context, agy: reply.text, tools, signal }) : undefined;
-					signal.throwIfAborted();
-					if (chat.closed) throw new Error("AGY chat closed before the turn finished.");
-					parsed = decision ? bridgeAction(decision, tools) : undefined;
-				} catch (error) {
-					// A failed bridge decision must not hide what AGY already said.
-					thinking(reply);
-					throw error;
-				}
-				if (parsed) addCost(cost, parsed.usage);
-				const action = parsed?.action;
-				// Relayed and tool-turn messages render as thinking; only the final reply renders as text.
-				if (action && action.type !== "end") thinking(reply);
-				if (action?.type === "send") {
-					line = encodeUserText(action.text);
+				// A payload hook can replace the catalog. Resend it if the delivered line changed.
+				connection.toolSignature = line === plannedLine ? catalog.signature : undefined;
+				addUsage(output.usage, reply.usage);
+				if (chat.closed) throw new Error("AGY chat closed before the turn finished.");
+				const action = standalone ? undefined : parseToolReply(reply.text, tools);
+				if (action?.kind === "invalid" && turn.corrections < 2) {
+					turn.corrections += 1;
+					correction = action.reason;
 					continue;
 				}
-				if (action?.type === "tools") {
+				if (action?.kind === "tools") {
+					thinking(action.prose);
 					turn.lastCallIds = new Set(action.calls.map(({ id }) => id));
 					for (const call of action.calls) {
 						const contentIndex = output.content.length;

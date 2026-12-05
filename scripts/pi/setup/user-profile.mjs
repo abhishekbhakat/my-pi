@@ -7,6 +7,7 @@ import { copyDirReplace, rmTree } from "../fs/tree.mjs";
 import { PROFILE_PATCH, REPO_AGENT, REPO_ROOT, USER_PROFILE } from "../paths.mjs";
 import { loadCapabilitySources, planCapabilityEdits } from "./capabilities.mjs";
 import { DECIDER_ROLES } from "./deciders.mjs";
+import { hasProviderModel } from "./model-packages.mjs";
 import { isOauthEntry, CAP_ROLES, OAUTH_PROVIDERS } from "./providers.mjs";
 import { THINKING_LEVELS } from "./settings-plan.mjs";
 
@@ -370,8 +371,27 @@ export function syncProfileAuth({
   return Object.keys(keys).length;
 }
 
+function gateAgyCli(agentDir, log) {
+  const extensionDir = path.join(agentDir, "extensions", "agy-cli");
+  if (!exists(extensionDir)) return;
+
+  const settings = parseJsonObjectFile(path.join(agentDir, "settings.json"));
+  const enabledModels = settings.ok ? settings.data.enabledModels : undefined;
+  if (!Array.isArray(enabledModels) || enabledModels.length === 0) {
+    log("agy-cli extension gate skipped (no model scope in enabledModels)");
+    return;
+  }
+  if (!hasProviderModel(enabledModels, "agy-cli")) {
+    rmTree(extensionDir);
+    log("agy-cli extension disabled (no agy-cli model in enabledModels)");
+    return;
+  }
+
+  log("agy-cli extension enabled (agy-cli model in enabledModels)");
+}
+
 /**
- * Copy repo agent tree to a temp staging dir and apply userprofile.json there.
+ * Copy the repo agent tree, apply userprofile.json, and gate optional extensions.
  * @returns {{ dir: string, agentDir: string, status: "applied"|"none", applied: string[], warnings: string[], packageActions: { action: string, source: string }[], cleanup: () => void }}
  */
 export function stageAgentTree({
@@ -388,6 +408,7 @@ export function stageAgentTree({
   try {
     copyDirReplace(repoAgent, agentDir);
     const result = applyUserProfile(agentDir, { profilePath, noProfile, root, log });
+    gateAgyCli(agentDir, log);
     return { dir: tmpRoot, agentDir, ...result, cleanup };
   } catch (error) {
     cleanup();
