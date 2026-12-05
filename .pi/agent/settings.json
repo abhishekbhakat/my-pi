@@ -18,8 +18,7 @@
     "muse/muse-spark-1.3": "xhigh",
     "muse/muse-wonder-1.0": "low",
     "openai/gpt-6.1-sol": "low",
-    "muse/muse-spark-1.3-contributor": "medium",
-    "antigravity/gemini-4-neon": "medium"
+    "muse/muse-spark-1.3-contributor": "medium"
   },
   "shellCommandPrefix": "export SKILLS=\"$HOME/.pi/agent/skills\"",
   "steeringMode": "all",
@@ -40,7 +39,6 @@
     "muse/muse-spark-1.3",
     "muse/muse-spark-1.3-contributor",
     "muse/muse-wonder-1.0",
-    "antigravity/gemini-4-neon",
     "deepseek/deepseek-flash",
     "kimi-coding/k3.1-pro",
     "kimi-coding/k3.1-pro-highspeed",
@@ -62,8 +60,7 @@
     "mermaid": "final"
   },
   "packages": [
-    "npm:pi-muse-provider",
-    "npm:@estebanforge/pi-antigravity-bridge"
+    "npm:pi-muse-provider"
   ],
   "collapseChangelog": true,
   "deviceId": "2d341a24-08f8-459c-b97b-bdf52a88cfaf",

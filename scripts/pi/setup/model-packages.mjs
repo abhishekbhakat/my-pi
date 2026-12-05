@@ -1,6 +1,3 @@
-export const ANTIGRAVITY_PROVIDER = "antigravity";
-export const ANTIGRAVITY_PACKAGE = "@estebanforge/pi-antigravity-bridge";
-
 const THINKING_SUFFIX = /:(?:off|minimal|low|medium|high|xhigh|max)$/i;
 const GLOBAL_PATTERNS = new Set(["*", "**", "*/*", "**/*"]);
 
@@ -20,10 +17,6 @@ export function hasProviderModel(enabledModels, provider) {
     const lower = pattern.toLowerCase();
     return lower === target || lower.startsWith(`${target}/`);
   });
-}
-
-export function hasAntigravityModel(enabledModels) {
-  return hasProviderModel(enabledModels, ANTIGRAVITY_PROVIDER);
 }
 
 /** Package name from an npm source, without a version/range suffix. */
@@ -52,11 +45,9 @@ export function packageEntryName(entry) {
 /**
  * Remove `packageName` from settings.packages unless `enabledModels` selects
  * `provider`. Pure: returns a new settings object only when something changes.
+ * Both `provider` and `packageName` are required.
  */
-export function syncProviderPackage(
-  settings,
-  { provider = ANTIGRAVITY_PROVIDER, packageName = ANTIGRAVITY_PACKAGE } = {},
-) {
+export function syncProviderPackage(settings, { provider, packageName }) {
   const packages = settings?.packages;
   if (packages === undefined) return { settings, changed: false, disabled: false, warning: null };
   if (!Array.isArray(packages)) {
@@ -85,11 +76,4 @@ export function syncProviderPackage(
     disabled: true,
     warning: null,
   };
-}
-
-export function syncAntigravityPackage(settings) {
-  return syncProviderPackage(settings, {
-    provider: ANTIGRAVITY_PROVIDER,
-    packageName: ANTIGRAVITY_PACKAGE,
-  });
 }

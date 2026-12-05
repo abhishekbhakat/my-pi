@@ -40,13 +40,9 @@ export {
   writeUserProfile,
 } from "./pi/setup/user-profile.mjs";
 export {
-  ANTIGRAVITY_PACKAGE,
-  ANTIGRAVITY_PROVIDER,
-  hasAntigravityModel,
   hasProviderModel,
   npmPackageName,
   packageEntryName,
-  syncAntigravityPackage,
   syncProviderPackage,
 } from "./pi/setup/model-packages.mjs";
 export { removePiPackage } from "./pi/toolchain/bun-cli.mjs";

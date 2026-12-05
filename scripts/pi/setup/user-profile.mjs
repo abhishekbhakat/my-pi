@@ -7,12 +7,6 @@ import { copyDirReplace, rmTree } from "../fs/tree.mjs";
 import { PROFILE_PATCH, REPO_AGENT, REPO_ROOT, USER_PROFILE } from "../paths.mjs";
 import { loadCapabilitySources, planCapabilityEdits } from "./capabilities.mjs";
 import { DECIDER_ROLES } from "./deciders.mjs";
-import {
-  ANTIGRAVITY_PACKAGE,
-  ANTIGRAVITY_PROVIDER,
-  hasAntigravityModel,
-  syncAntigravityPackage,
-} from "./model-packages.mjs";
 import { isOauthEntry, CAP_ROLES, OAUTH_PROVIDERS } from "./providers.mjs";
 import { THINKING_LEVELS } from "./settings-plan.mjs";
 
@@ -131,14 +125,12 @@ function applySettingsProfile(agentDir, settings) {
   const notices = [];
   const warnings = [];
   const packageActions = [];
-  let profileEnabledModels = null;
   let next = { ...parsed.data };
   for (const [key, value] of Object.entries(settings)) {
     if (!SETTINGS_KEYS.has(key) || !validSettingsEntry(key, value)) {
       skipped.push(key);
       continue;
     }
-    if (key === "enabledModels") profileEnabledModels = value;
     if (key === "modelThinkingLevels") {
       next = { ...next, modelThinkingLevels: { ...(next.modelThinkingLevels ?? {}), ...value } };
     } else {
@@ -147,21 +139,6 @@ function applySettingsProfile(agentDir, settings) {
     applied.push(key);
   }
   if (!applied.length) throw new SetupAbort("no valid settings keys in profile");
-  // Profile owns model selection: gate the bridge package only when the user
-  // supplied a valid enabledModels list. Other profile shapes keep repo defaults.
-  if (profileEnabledModels) {
-    const gate = syncAntigravityPackage(next);
-    if (gate.warning) warnings.push(gate.warning);
-    if (gate.changed) {
-      next = gate.settings;
-      notices.push(
-        `auto-disabled npm:${ANTIGRAVITY_PACKAGE} (no ${ANTIGRAVITY_PROVIDER} model in enabledModels)`,
-      );
-    }
-    if (!hasAntigravityModel(profileEnabledModels)) {
-      packageActions.push({ action: "remove", source: `npm:${ANTIGRAVITY_PACKAGE}` });
-    }
-  }
   const before = fs.readFileSync(settingsPath, "utf8");
   const after = `${JSON.stringify(next, null, 2)}\n`;
   if (after !== before) writeAtomic(settingsPath, after);
