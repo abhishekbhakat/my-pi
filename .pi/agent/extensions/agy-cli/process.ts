@@ -1,19 +1,23 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { StringDecoder } from "node:string_decoder";
 import type { Usage } from "@earendil-works/pi-ai";
-import { AGENT, agentFile, argsFor, emptyUsage, object, parseEvents } from "#agy-cli-wire";
+import { AGENT, agentFile, argsFor, emptyUsage, extractStepThinking, object, parseEvents } from "#agy-cli-wire";
 
 const MAX_WIRE_BYTES = 8 * 1024 * 1024;
+const CLEANUP_MS = 5_000;
+// Only full IDs: AGY's cleanup CLI also accepts prefixes, which can match other conversations.
+const CONVERSATION_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const INHERITED_ENV = [
 	"PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR",
 	"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
 	"SystemRoot", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP",
 ];
 
-export type AgyReply = { text: string; deltas: string[]; usage: Usage };
+export type AgyReply = { text: string; deltas: string[]; usage: Usage; thinking?: string };
 export type AgyRequest = {
 	line: string;
 	signal: AbortSignal;
@@ -29,15 +33,37 @@ export type OpenAgy = (model: string, signal: AbortSignal) => Promise<AgyChat>;
 type Call = {
 	request: AgyRequest;
 	deltas: string[];
+	stepIndex?: number;
 	bytes: number;
 	resolve: (reply: AgyReply) => void;
 	reject: (error: Error) => void;
 	abort: () => void;
 };
 
+export function readStepThinking(conversationId: string, stepIndex?: number): string | undefined {
+	if (!CONVERSATION_ID.test(conversationId)) return;
+	try {
+		const path = join(homedir(), ".gemini", "antigravity-cli", "conversations", `${conversationId}.db`);
+		const db = new DatabaseSync(path, { readOnly: true });
+		try {
+			const select = "SELECT step_payload FROM steps WHERE step_type = 15";
+			const row = stepIndex === undefined
+				? db.prepare(`${select} ORDER BY idx DESC LIMIT 1`).get()
+				: db.prepare(`${select} AND idx = ?`).get(stepIndex);
+			const payload = object(row)?.step_payload;
+			if (payload instanceof Uint8Array && payload.length <= MAX_WIRE_BYTES) return extractStepThinking(payload);
+		} finally {
+			db.close();
+		}
+	} catch {
+		// AGY may not have flushed this step yet, or its database format may differ.
+	}
+}
+
 // One reader owns stdout across every user line. Fatal events stop the process even between requests.
 export function connectAgy(
-	source: AsyncIterable<string>, send: (line: string) => void, destroy: () => Promise<void>,
+	source: AsyncIterable<string>, send: (line: string) => void, destroy: (conversationId?: string) => Promise<void>,
+	readThinking = readStepThinking,
 ): AgyChat {
 	let call: Call | undefined;
 	let conversationId: string | undefined;
@@ -55,21 +81,24 @@ export function connectAgy(
 	function close(reason = new Error("AGY chat closed.")) {
 		if (cleanup) return cleanup;
 		failure = reason;
+		const id = conversationId;
 		conversationId = undefined;
 		init = undefined;
 		detach()?.reject(reason);
-		cleanup = destroy();
+		cleanup = Promise.resolve().then(() => destroy(id)).catch(() => {});
 		return cleanup;
 	}
 	function write(current: Call) {
 		current.request.signal.throwIfAborted();
 		send(current.request.line);
 	}
-	function finish(current: Call, text: string, usage: Usage) {
+	function finish(current: Call, id: string, text: string, usage: Usage) {
 		const streamed = current.deltas.join("");
 		text ||= streamed;
 		const chunks = text.startsWith(streamed) ? [...current.deltas, text.slice(streamed.length)] : [text];
-		detach()?.resolve({ text, deltas: chunks.filter(Boolean), usage });
+		let thinking: string | undefined;
+		try { thinking = readThinking(id, current.stepIndex); } catch { /* Thinking recovery is optional. */ }
+		detach()?.resolve({ text, deltas: chunks.filter(Boolean), usage, thinking });
 	}
 
 	void (async () => {
@@ -98,8 +127,10 @@ export function connectAgy(
 				await current?.request.onEvent?.(raw);
 				if (failure || !event) continue;
 				if (!conversationId || !current) throw new Error("AGY produced an unexpected chat event.");
-				if (event.type === "delta") current.deltas.push(event.text);
-				else {
+				if (event.type === "delta") {
+					if (event.text) current.deltas.push(event.text);
+					if (event.stepIndex !== undefined) current.stepIndex = event.stepIndex;
+				} else {
 					const result = object(object(raw)?.result);
 					if (result?.conversation_id !== conversationId) throw new Error("AGY changed conversation id mid-chat.");
 					const usage = emptyUsage();
@@ -111,7 +142,7 @@ export function connectAgy(
 						}
 						usageSoFar = event.usage;
 					}
-					finish(current, event.text, usage);
+					finish(current, conversationId, event.text, usage);
 				}
 			}
 			if (!failure) await close(new Error("AGY exited before the chat closed."));
@@ -154,6 +185,30 @@ function killChild(child: ChildProcess) {
 	}
 }
 
+async function waitForClose(closed: Promise<void>): Promise<boolean> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([
+			closed.then(() => true),
+			new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), CLEANUP_MS); }),
+		]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+async function removeConversation(id: string, env: NodeJS.ProcessEnv) {
+	const child = spawn("agy", ["conversations", "clean", "--yes", id], {
+		env, stdio: "ignore", detached: process.platform !== "win32", windowsHide: true,
+	});
+	child.on("error", () => {});
+	const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
+	if (!await waitForClose(closed)) {
+		child.unref();
+		killChild(child);
+	}
+}
+
 async function* lines(stdout: NonNullable<ChildProcess["stdout"]>) {
 	const decoder = new StringDecoder("utf8");
 	let tail = "";
@@ -181,12 +236,16 @@ export const openAgy: OpenAgy = async (model, signal) => {
 			cwd, env, stdio: ["pipe", "pipe", "ignore"], detached: process.platform !== "win32", windowsHide: true,
 		});
 		const closed = new Promise<void>((resolve) => running.once("close", () => resolve()));
-		const chat = connectAgy(lines(running.stdout), (line) => running.stdin.write(line), async () => {
+		const chat = connectAgy(lines(running.stdout), (line) => running.stdin.write(line), async (id) => {
 			killChild(running);
 			running.stdin.destroy();
 			running.stdout.destroy();
-			await closed;
-			await rm(cwd, { recursive: true, force: true });
+			if (!await waitForClose(closed)) {
+				running.unref();
+				return;
+			}
+			await rm(cwd, { recursive: true, force: true }).catch(() => {});
+			if (id && CONVERSATION_ID.test(id)) await removeConversation(id, env);
 		});
 		running.on("error", () => void chat.close(new Error("Could not start AGY. Check that agy is on PATH.")).catch(() => {}));
 		running.stdin.on("error", () => void chat.close(new Error("Could not write AGY input.")).catch(() => {}));

@@ -46,7 +46,9 @@ export default function agyCli(pi: ExtensionAPI) {
 }
 
 export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
-	const active = new Set<AbortController>();
+	const active = new Map<AbortController, (reason: Error) => Promise<void>>();
+	const pendingCloses = new Set<Promise<void>>();
+	const closesByChat = new WeakMap<AgyChat, Promise<void>>();
 	let session: ExtensionContext | undefined;
 	let main: TurnState | undefined;
 	let mainChat: { key: string; chat: AgyChat; seeded: boolean; toolSignature?: string } | undefined;
@@ -56,19 +58,37 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 		main = undefined;
 		return resetChat("Pi session started.");
 	});
+	function closeChat(chat: AgyChat, reason?: Error): Promise<void> {
+		const existing = closesByChat.get(chat);
+		if (existing) return existing;
+		const closing = Promise.resolve().then(() => chat.close(reason)).catch(() => {});
+		closesByChat.set(chat, closing);
+		pendingCloses.add(closing);
+		void closing.then(() => pendingCloses.delete(closing));
+		return closing;
+	}
 	async function resetChat(reason: string) {
 		const error = new Error(reason);
-		for (const controller of active) controller.abort(error);
 		const previous = mainChat;
 		mainChat = undefined;
-		await previous?.chat.close(error);
+		const closing = previous ? [closeChat(previous.chat, error)] : [];
+		for (const [controller, close] of active) {
+			controller.abort(error);
+			closing.push(close(error));
+		}
+		await Promise.all(closing);
 	}
 	pi.on("session_before_compact", () => resetChat("Pi started compaction."));
 	pi.on("session_compact", () => resetChat("Pi completed compaction."));
-	pi.on("session_shutdown", () => {
+	pi.on("session_tree", () => {
+		main = undefined;
+		return resetChat("Pi navigated session tree.");
+	});
+	pi.on("session_shutdown", async () => {
 		session = undefined;
 		main = undefined;
-		return resetChat("Pi session closed.");
+		await resetChat("Pi session closed.");
+		while (pendingCloses.size) await Promise.all(pendingCloses);
 	});
 
 	function streamSimple(model: Model<Api>, context: TranscriptContext, options?: SimpleStreamOptions) {
@@ -82,6 +102,7 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 		if (options?.signal) sources.push(options.signal);
 		const signal = AbortSignal.any(sources);
 		let chat: AgyChat | undefined;
+		let opening: Promise<AgyChat> | undefined;
 		let ownsMain = false;
 		function release() {
 			active.delete(controller);
@@ -90,7 +111,7 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 				busy = false;
 			}
 		}
-		function thinking(text: string) {
+		function thinking(text?: string) {
 			if (!text) return;
 			const contentIndex = output.content.length;
 			const part = { type: "thinking" as const, thinking: "" };
@@ -125,16 +146,21 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 			const continuation = previousCallIds && results.length > 0 && results.every(({ toolCallId }) => previousCallIds.has(toolCallId));
 			const turn: TurnState = !standalone && continuation && main ? main : { corrections: 0 };
 			if (!standalone) main = turn;
-			active.add(controller);
+			active.set(controller, async (reason) => {
+				const opened = chat ?? await opening?.catch(() => undefined);
+				if (opened) await closeChat(opened, reason);
+			});
 			const key = resolveAgyModel(model.id, options);
 			let connection = standalone ? undefined : mainChat;
 			if (connection && (connection.key !== key || connection.chat.closed)) {
 				mainChat = undefined;
-				await connection.chat.close();
+				await closeChat(connection.chat);
 				connection = undefined;
 			}
 			if (!connection) {
-				chat = await launch(key, signal);
+				signal.throwIfAborted();
+				opening = launch(key, signal);
+				chat = await opening;
 				signal.throwIfAborted();
 				connection = { key, chat, seeded: false };
 				if (!standalone) mainChat = connection;
@@ -176,7 +202,7 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 					continue;
 				}
 				if (action?.kind === "tools") {
-					thinking(action.prose);
+					thinking([reply.thinking, action.prose].filter(Boolean).join("\n\n"));
 					turn.lastCallIds = new Set(action.calls.map(({ id }) => id));
 					for (const call of action.calls) {
 						const contentIndex = output.content.length;
@@ -185,7 +211,11 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 						stream.push({ type: "toolcall_end", contentIndex, toolCall: call, partial: output });
 					}
 					output.stopReason = "toolUse";
-				} else answer(reply.text);
+				} else {
+					thinking(reply.thinking);
+					answer(reply.text);
+				}
+				if (standalone) void closeChat(chat);
 				release();
 				stream.push({ type: "done", reason: output.stopReason === "toolUse" ? "toolUse" : "stop", message: output });
 				return;
@@ -196,14 +226,10 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 			output.stopReason = signal.aborted && !timedOut ? "aborted" : "error";
 			output.errorMessage = timedOut ? "AGY chat timed out." : error instanceof Error ? error.message : "AGY chat failed.";
 			if (mainChat?.chat === chat) mainChat = undefined;
-			const closing = chat?.close(error instanceof Error ? error : undefined);
-			void closing?.catch(() => {});
+			if (chat) void closeChat(chat, error instanceof Error ? error : undefined);
 			release();
 			stream.push({ type: "error", reason: output.stopReason, error: output });
-		}).finally(() => {
-			if (chat && chat !== mainChat?.chat) void chat.close().catch(() => {});
-			stream.end();
-		});
+		}).finally(() => stream.end());
 		return stream;
 	}
 

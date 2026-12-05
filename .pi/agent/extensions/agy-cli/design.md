@@ -4,7 +4,9 @@
 
 `process.ts` launches AGY from a private temporary directory and uses newline-delimited JSON over stdin and stdout. Before sending the first message, Pi checks that AGY selected the configured agent and did not enable automatic permission approval.
 
-Pi reuses one AGY process across human turns and tool continuations. A session start or either compaction hook closes the previous chat. The next request opens a fresh chat with the current Pi transcript. Changing the model or thinking level also opens a fresh chat if it changes the selected AGY variant. Capability requests and requests that disable tool use get separate text-only chats.
+Pi reuses one AGY process across human turns and tool continuations. Session changes, compaction, and `/tree` navigation close the previous chat. The next request opens a fresh chat with the current Pi transcript. Changing the model or thinking level also opens a fresh chat if it changes the selected AGY variant. Capability requests and requests that disable tool use get separate chats without tool access.
+
+After AGY exits, Pi uses `agy conversations clean` to remove the local conversation by full ID. Session shutdown waits for pending cleanup, including when the custom `/delete` or `/xdelete` command closes the session. If the command fails or exceeds its five-second timeout, AGY may leave the conversation on disk. Pi does not scan or delete conversations from earlier runs.
 
 Each provider request has a 240-second timeout. Pi does not count tool cycles toward a turn limit.
 
@@ -14,7 +16,9 @@ On the first message of each chat, Pi sends tool names, descriptions, argument s
 
 `wire.ts` reads the trailing action block, checks tool names against the active catalog, and checks required arguments and declared top-level JSON types. A failed check rejects the whole batch. Pi can send up to two correction messages for the human turn. If AGY still returns an invalid block, Pi shows the last reply as text without running any calls from it.
 
-`index.ts` emits valid calls in order in one assistant message. Pi shows the prose before the action block as thinking, sends the tool results together as transcript data, and shows a final text reply once. Tool schema checks do not authorize an action. Pi still applies its tool execution checks.
+`index.ts` emits valid calls in order in one assistant message. Pi sends the tool results together as transcript data and shows a final text reply once. Tool schema checks do not authorize an action. Pi still applies its tool execution checks.
+
+After a reply, Pi looks for a thinking summary in AGY's local SQLite conversation database under `~/.gemini/antigravity-cli/conversations/`. Pi shows any summary it finds in a thinking block, along with any prose before a tool action block. The summary depends on AGY's database format and when AGY writes the response. Pi does not stream the summary or include thinking blocks when it sends the transcript back to AGY.
 
 ## Data boundary
 

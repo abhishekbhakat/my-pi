@@ -46,8 +46,7 @@ function textParts(message: Message) {
 	return parts.flatMap<JsonObject>((part) => {
 		switch (part.type) {
 			case "text": return [{ type: "text", text: part.text }];
-			case "thinking": return message.role === "assistant" && message.provider === "agy-cli"
-				? [{ type: "agyMessage", text: part.thinking }] : [];
+			case "thinking": return [];
 			case "image": return [{ type: "text", text: "[Image omitted.]" }];
 			case "toolCall": return [{ type: "toolCall", id: part.id, name: part.name, arguments: part.arguments }];
 			default: return [];
@@ -179,9 +178,55 @@ export function encodeUserText(content: string) {
 	return line;
 }
 
+// AGY stores its response protobuf in SQLite, with no published schema for this field.
+function protobufBytes(payload: Uint8Array, target: number): Uint8Array | undefined {
+	let position = 0;
+	let value: Uint8Array | undefined;
+	function varint() {
+		let number = 0n;
+		for (let shift = 0n; shift < 64n && position < payload.length; shift += 7n) {
+			const byte = payload[position++];
+			if (shift === 63n && byte > 1) break;
+			number |= BigInt(byte & 127) << shift;
+			if (byte < 128) return number;
+		}
+		throw new Error("Invalid protobuf varint.");
+	}
+	while (position < payload.length) {
+		const tag = varint();
+		if (tag < 8n || tag > 0xffffffffn) throw new Error("Invalid protobuf tag.");
+		switch (Number(tag & 7n)) {
+			case 0: varint(); break;
+			case 1: position += 8; break;
+			case 2: {
+				const length = varint();
+				if (length > BigInt(payload.length - position)) throw new Error("Truncated protobuf field.");
+				const end = position + Number(length);
+				if (Number(tag >> 3n) === target) value = payload.subarray(position, end);
+				position = end;
+				break;
+			}
+			case 5: position += 4; break;
+			default: throw new Error("Unsupported protobuf wire type.");
+		}
+		if (position > payload.length) throw new Error("Truncated protobuf field.");
+	}
+	return value;
+}
+
+export function extractStepThinking(payload: Uint8Array): string | undefined {
+	try {
+		const response = protobufBytes(payload, 20);
+		const summary = response && protobufBytes(response, 3);
+		return summary && (new TextDecoder("utf-8", { fatal: true }).decode(summary).trim() || undefined);
+	} catch {
+		return undefined;
+	}
+}
+
 export type WireEvent =
 	| { type: "init" }
-	| { type: "delta"; text: string }
+	| { type: "delta"; text: string; stepIndex?: number }
 	| { type: "result"; text: string; usage: Usage };
 
 export function parseEvents(event: unknown): WireEvent | undefined {
@@ -203,8 +248,12 @@ export function parseEvents(event: unknown): WireEvent | undefined {
 				throw new Error(`AGY reported a native tool step (${label}); stopped the chat.`);
 			}
 			if (step.subagent_info) throw new Error("AGY reported a subagent step; stopped the chat.");
-			if (step.step_type === "agent_response" && typeof step.text_delta === "string") {
-				return { type: "delta", text: step.text_delta };
+			if (step.step_type === "agent_response") {
+				const index = step.step_index;
+				const stepIndex = typeof index === "number" && Number.isSafeInteger(index) && index >= 0 ? index : undefined;
+				if (typeof step.text_delta === "string" || stepIndex !== undefined) {
+					return { type: "delta", text: typeof step.text_delta === "string" ? step.text_delta : "", stepIndex };
+				}
 			}
 			break;
 		}
