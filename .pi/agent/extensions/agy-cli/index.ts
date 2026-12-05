@@ -6,10 +6,9 @@ import {
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { bridgeAction, checkBridgeTools, prepareBridge } from "#agy-cli-bridge";
 import { openAgy, type AgyChat, type AgyReply } from "#agy-cli-process";
-import { emptyUsage, encodeUserText, inputLine, object, TURN_MS } from "#agy-cli-wire";
+import { emptyUsage, encodeUserText, inputLine, object, trailingToolResults, TURN_MS } from "#agy-cli-wire";
 
 const PROVIDER = "agy-cli";
-export const CYCLE_LIMIT = 6;
 const EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
 const MODEL_IDS = [
 	"gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-4-neon-medium", "gemini-4-neon-low",
@@ -20,7 +19,7 @@ const MODEL_IDS = [
 	"claude-sonnet-5-5-low", "claude-sonnet-5-5-medium", "claude-sonnet-5-5-high",
 ];
 
-type Budget = { used: number; lastCallId?: string };
+type TurnState = { lastCallIds?: ReadonlySet<string> };
 
 function modelEffort(options?: SimpleStreamOptions) {
 	const explicit = options?.metadata?.agyEffort;
@@ -40,7 +39,7 @@ export default function agyCli(pi: ExtensionAPI) {
 export function registerAgyCli(pi: ExtensionAPI, launch = openAgy, prepare = prepareBridge) {
 	const active = new Set<AbortController>();
 	let session: ExtensionContext | undefined;
-	let main: Budget | undefined;
+	let main: TurnState | undefined;
 	let mainChat: { key: string; chat: AgyChat; seeded: boolean } | undefined;
 	let busy = false;
 	pi.on("session_start", (_event, ctx) => {
@@ -112,10 +111,11 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy, prepare = pre
 				if (busy) throw new Error("AGY chat already has an active Pi turn.");
 				ownsMain = busy = true;
 			}
-			const last = context.messages.filter((message) => message.role !== "system").at(-1);
-			const continuation = last?.role === "toolResult" && last.toolCallId === main?.lastCallId;
-			const budget: Budget = !standalone && continuation && main ? main : { used: 0 };
-			if (!standalone) main = budget;
+			const results = trailingToolResults(context.messages);
+			const previousCallIds = main?.lastCallIds;
+			const continuation = previousCallIds && results.length > 0 && results.every(({ toolCallId }) => previousCallIds.has(toolCallId));
+			const turn: TurnState = !standalone && continuation && main ? main : {};
+			if (!standalone) main = turn;
 			active.add(controller);
 			if (tools.length && !ctx) throw new Error("AGY bridge has no active Pi model registry.");
 			const translate = tools.length && ctx ? await prepare(ctx.modelRegistry, signal) : undefined;
@@ -139,8 +139,6 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy, prepare = pre
 			const cost = emptyUsage().cost;
 			stream.push({ type: "start", partial: output });
 			for (;;) {
-				if (budget.used >= CYCLE_LIMIT) throw new Error(`AGY chat reached its ${CYCLE_LIMIT}-cycle turn limit.`);
-				budget.used += 1;
 				const replacement = await options?.onPayload?.(JSON.parse(line), model);
 				if (replacement !== undefined) {
 					const envelope = object(replacement);
@@ -155,26 +153,33 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy, prepare = pre
 				connection.seeded = true;
 				addCost(cost, reply.usage);
 				output.usage = { ...reply.usage, cost };
-				thinking(reply);
-				const decision = translate && reply.text.trim() ? await translate({ context, agy: reply.text, tools, signal }) : undefined;
-				signal.throwIfAborted();
-				if (chat.closed) throw new Error("AGY chat closed before the turn finished.");
-				const parsed = decision ? bridgeAction(decision, tools) : undefined;
+				let parsed: ReturnType<typeof bridgeAction> | undefined;
+				try {
+					const decision = translate && reply.text.trim() ? await translate({ context, agy: reply.text, tools, signal }) : undefined;
+					signal.throwIfAborted();
+					if (chat.closed) throw new Error("AGY chat closed before the turn finished.");
+					parsed = decision ? bridgeAction(decision, tools) : undefined;
+				} catch (error) {
+					// A failed bridge decision must not hide what AGY already said.
+					thinking(reply);
+					throw error;
+				}
 				if (parsed) addCost(cost, parsed.usage);
 				const action = parsed?.action;
+				// Relayed and tool-turn messages render as thinking; only the final reply renders as text.
+				if (action && action.type !== "end") thinking(reply);
 				if (action?.type === "send") {
 					line = encodeUserText(action.text);
 					continue;
 				}
-				if (action?.type === "tool" && budget.used >= CYCLE_LIMIT) {
-					throw new Error(`AGY chat reached its ${CYCLE_LIMIT}-cycle turn limit before a tool result could be relayed.`);
-				}
-				if (action?.type === "tool") {
-					budget.lastCallId = action.call.id;
-					const contentIndex = output.content.length;
-					output.content.push(action.call);
-					stream.push({ type: "toolcall_start", contentIndex, partial: output });
-					stream.push({ type: "toolcall_end", contentIndex, toolCall: action.call, partial: output });
+				if (action?.type === "tools") {
+					turn.lastCallIds = new Set(action.calls.map(({ id }) => id));
+					for (const call of action.calls) {
+						const contentIndex = output.content.length;
+						output.content.push(call);
+						stream.push({ type: "toolcall_start", contentIndex, partial: output });
+						stream.push({ type: "toolcall_end", contentIndex, toolCall: call, partial: output });
+					}
 					output.stopReason = "toolUse";
 				} else answer(reply.text);
 				release();
