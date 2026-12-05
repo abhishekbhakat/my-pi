@@ -26,7 +26,7 @@ export function agentFile() {
 		"mainAgent: true", "subagent: false", "commandExecutionPolicy: off", "tools: []", "---", "",
 		"# System Prompt", "",
 		"Help the Pi coding agent and its user through this automated text relay.",
-		"Never call AGY tools. Use only tools listed as available to Pi.",
+		"Never call AGY tools, including built-in manage_task; calling any native tool aborts this session. Request Pi tools only via the fenced JSON block below.",
 		ACTION_FORMAT,
 		"Copy exact argument values into args and put no commentary inside the block. Group independent actions and wait for Pi to return their results together.",
 		"Example, when read is available:",
