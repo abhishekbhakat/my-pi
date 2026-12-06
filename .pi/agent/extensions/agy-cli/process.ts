@@ -22,6 +22,7 @@ export type AgyRequest = {
 	line: string;
 	signal: AbortSignal;
 	onEvent?: (event: unknown) => void | Promise<void>;
+	onConversationStart?: (id: string) => void;
 };
 export type AgyChat = {
 	readonly closed: boolean;
@@ -92,6 +93,15 @@ export function connectAgy(
 		current.request.signal.throwIfAborted();
 		send(current.request.line);
 	}
+	async function startRequest(current: Call, initEvent?: unknown) {
+		if (initEvent) {
+			if (conversationId && CONVERSATION_ID.test(conversationId)) {
+				current.request.onConversationStart?.(conversationId);
+			}
+			await current.request.onEvent?.(initEvent);
+		}
+		if (!failure) write(current);
+	}
 	function finish(current: Call, id: string, text: string, usage: Usage) {
 		const streamed = current.deltas.join("");
 		text ||= streamed;
@@ -118,10 +128,7 @@ export function connectAgy(
 					if (conversationId || typeof id !== "string" || !id) throw new Error("AGY reported an invalid conversation id.");
 					conversationId = id;
 					init = current ? undefined : raw;
-					if (current) {
-						await current.request.onEvent?.(raw);
-						if (!failure) write(current);
-					}
+					if (current) await startRequest(current, raw);
 					continue;
 				}
 				await current?.request.onEvent?.(raw);
@@ -167,11 +174,8 @@ export function connectAgy(
 				call = current;
 				request.signal.addEventListener("abort", abort, { once: true });
 				if (conversationId) {
-					void (async () => {
-						// Include raw init if it arrived before the first consumer registered.
-						if (init) await current.request.onEvent?.(init);
-						if (!failure) write(current);
-					})().catch((error) => { void close(error).catch(() => {}); });
+					// Include raw init if it arrived before the first consumer registered.
+					void startRequest(current, init).catch((error) => { void close(error).catch(() => {}); });
 				}
 				init = undefined;
 			});

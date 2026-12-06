@@ -1,6 +1,6 @@
 import {
 	createAssistantMessageEventStream,
-	getCurrentTools,
+	getCurrentSystemPrompt, getCurrentTools,
 	type Api, type AssistantMessage, type Model, type ModelThinkingLevel, type SimpleStreamOptions, type TranscriptContext, type Usage,
 } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -19,6 +19,7 @@ const MODEL_LEVELS = new Map<string, Record<ModelThinkingLevel, string | null>>(
 ]);
 
 type TurnState = { corrections: number; lastCallIds?: ReadonlySet<string> };
+type Connection = { key: string; chat: AgyChat; seeded: boolean; instructions?: string; catalog?: string };
 
 function resolveAgyModel(modelId: string, options?: SimpleStreamOptions) {
 	const levels = MODEL_LEVELS.get(modelId);
@@ -53,7 +54,7 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 	const closesByChat = new WeakMap<AgyChat, Promise<void>>();
 	let session: ExtensionContext | undefined;
 	let main: TurnState | undefined;
-	let mainChat: { key: string; chat: AgyChat; seeded: boolean; toolSignature?: string } | undefined;
+	let mainChat: Connection | undefined;
 	let busy = false;
 	pi.on("session_start", (_event, ctx) => {
 		session = ctx;
@@ -139,6 +140,7 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 			const standalone = typeof options?.metadata?.capability === "string" || options?.disableContinuation || options?.toolChoice === "none";
 			const tools = standalone ? [] : getCurrentTools(context.messages);
 			const catalog = toolCatalog(tools);
+			const instructions = getCurrentSystemPrompt(context.messages);
 			if (!standalone) {
 				if (busy) throw new Error("AGY chat already has an active Pi turn.");
 				ownsMain = busy = true;
@@ -171,15 +173,15 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 			let correction: string | undefined;
 			stream.push({ type: "start", partial: output });
 			for (;;) {
-				const refreshTools = connection.toolSignature !== catalog.signature;
-				const toolNotice = refreshTools ? catalog.full : catalog.names;
+				const notices: string[] = [];
+				if (connection.instructions !== instructions) notices.push(`Pi workspace instructions:\n${instructions}`);
+				if (connection.catalog !== catalog) notices.push(catalog);
 				const plannedLine = correction
 					? encodeUserText([
 						`Pi did not run any actions from your last reply. ${correction} Send a corrected fenced JSON action block, or respond in plain text.`,
-						catalog.names,
-						...(refreshTools ? [catalog.full] : []),
-					].join("\n"))
-					: inputLine(context, ctx?.cwd ?? process.cwd(), toolNotice, connection.seeded);
+						...notices,
+					].join("\n\n"))
+					: inputLine(context, ctx?.cwd ?? process.cwd(), notices, connection.seeded);
 				let line = plannedLine;
 				const replacement = await options?.onPayload?.(JSON.parse(line), model);
 				if (replacement !== undefined) {
@@ -189,14 +191,19 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 					line = encodeUserText(text);
 				}
 				signal.throwIfAborted();
-				const reply = await chat.ask({ line, signal,
-					onEvent: options?.onProviderStreamEvent ? (event) => options.onProviderStreamEvent!(event, model) : undefined });
+				const reply = await chat.ask({
+					line, signal,
+					onEvent: options?.onProviderStreamEvent ? (event) => options.onProviderStreamEvent!(event, model) : undefined,
+					onConversationStart: !standalone && ctx
+						? (id) => ctx.ui.notify(`agy --conversation=${id}`, "warning") : undefined,
+				});
 				signal.throwIfAborted();
-				connection.seeded = true;
-				// A payload hook can replace the catalog. Resend it if the delivered line changed.
-				connection.toolSignature = line === plannedLine ? catalog.signature : undefined;
 				addUsage(output.usage, reply.usage);
 				if (chat.closed) throw new Error("AGY chat closed before the turn finished.");
+				connection.seeded = true;
+				// A replacement can omit or override either block. Resend both after a changed payload.
+				connection.instructions = line === plannedLine ? instructions : undefined;
+				connection.catalog = line === plannedLine ? catalog : undefined;
 				const action = standalone ? undefined : parseToolReply(reply.text, tools);
 				if (action?.kind === "invalid" && turn.corrections < 2) {
 					turn.corrections += 1;

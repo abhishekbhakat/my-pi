@@ -12,7 +12,7 @@ Each provider request has a 240-second timeout. Pi does not count tool cycles to
 
 ## Catalog and dispatch
 
-On the first message of each chat, Pi sends tool names, descriptions, argument schemas, and a reminder of the fenced JSON format. On later messages, Pi sends names alone unless the serialized definitions change. If a payload hook changes the outgoing message, Pi sends the full definitions again on the next request.
+Pi sends its workspace instructions, including the skill list, and full tool definitions on the first request of each AGY chat. Pi tracks the two blocks separately and omits each one until its content changes. The same rule applies to tool continuations and corrections. If a payload hook changes the message, Pi resends both blocks on the next request because the replacement may omit or override them.
 
 `wire.ts` reads the trailing action block, checks tool names against the active catalog, and checks required arguments and declared top-level JSON types. A failed check rejects the whole batch. Pi can send up to two correction messages for the human turn. If AGY still returns an invalid block, Pi shows the last reply as text without running any calls from it.
 
