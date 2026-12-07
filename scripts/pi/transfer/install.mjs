@@ -13,6 +13,7 @@ import {
   removePiPackage,
   updatePiAndExtensions,
 } from "../toolchain/bun-cli.mjs";
+import { ensureRtk } from "../toolchain/rtk.mjs";
 import { run } from "../toolchain/run.mjs";
 import { mergeAuth } from "./merge-auth.mjs";
 import { ensureBinInPath } from "./bin-path.mjs";
@@ -22,6 +23,7 @@ export function install(flags) {
   if (!exists(REPO_AGENT)) die(`Source directory not found: ${REPO_AGENT}`);
   if (!flags.configOnly) {
     ensureBunPiCli();
+    ensureRtk();
     ensureRepoExtensionsDeps();
   }
 
