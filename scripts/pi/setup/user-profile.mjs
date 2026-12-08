@@ -10,6 +10,7 @@ import { DECIDER_ROLES } from "./deciders.mjs";
 import { hasProviderModel } from "./model-packages.mjs";
 import { isOauthEntry, CAP_ROLES, OAUTH_PROVIDERS } from "./providers.mjs";
 import { THINKING_LEVELS } from "./settings-plan.mjs";
+import { DEFAULT_SKILL_GROUP, filterSkillsDir, normalizeCustomSkillGroups, normalizeSkillGroups } from "../skill-groups.mjs";
 
 export const USER_PROFILE_VERSION = 1;
 
@@ -338,7 +339,31 @@ export function applyUserProfile(
       warnings.push(message);
     }
   }
-  return { status: applied.length ? "applied" : "none", applied, warnings, packageActions };
+  let customSkillGroups = {};
+  if (profile.customSkillGroups !== undefined) {
+    try {
+      customSkillGroups = normalizeCustomSkillGroups(profile.customSkillGroups);
+      applied.push("customSkillGroups");
+      log(`userprofile.json customSkillGroups: ${Object.keys(customSkillGroups).join(", ")}`);
+    } catch (error) {
+      const message = `userprofile.json customSkillGroups not applied: ${error.message}`;
+      log(`WARNING: ${message}`);
+      warnings.push(message);
+    }
+  }
+  let skillGroups;
+  if (profile.skillGroups !== undefined) {
+    try {
+      skillGroups = normalizeSkillGroups(profile.skillGroups, customSkillGroups);
+      applied.push("skillGroups");
+      log(`userprofile.json skillGroups: ${skillGroups.join(", ")}`);
+    } catch (error) {
+      const message = `userprofile.json skillGroups not applied: ${error.message}`;
+      log(`WARNING: ${message}`);
+      warnings.push(message);
+    }
+  }
+  return { status: applied.length ? "applied" : "none", applied, warnings, packageActions, skillGroups, customSkillGroups };
 }
 
 /** Refresh the auth section of userprofile.json from an auth.json file (sync). */
@@ -399,6 +424,7 @@ export function stageAgentTree({
   noProfile = false,
   root = REPO_ROOT,
   profilePath = USER_PROFILE,
+  skillGroups,
   log = console.log,
 } = {}) {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "my-pi-install-"));
@@ -409,6 +435,8 @@ export function stageAgentTree({
     copyDirReplace(repoAgent, agentDir);
     const result = applyUserProfile(agentDir, { profilePath, noProfile, root, log });
     gateAgyCli(agentDir, log);
+    const effectiveGroups = skillGroups ?? result.skillGroups ?? [DEFAULT_SKILL_GROUP];
+    filterSkillsDir(path.join(agentDir, "skills"), effectiveGroups, { customGroups: result.customSkillGroups ?? {}, log });
     return { dir: tmpRoot, agentDir, ...result, cleanup };
   } catch (error) {
     cleanup();

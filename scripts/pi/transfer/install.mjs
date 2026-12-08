@@ -35,6 +35,7 @@ export function install(flags) {
     staged = stageAgentTree({
       repoAgent: REPO_AGENT,
       noProfile: Boolean(flags.noProfile),
+      skillGroups: flags.skillGroups,
     });
   } catch (error) {
     if (error instanceof SetupAbort) die(error.message);

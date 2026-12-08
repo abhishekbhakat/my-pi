@@ -19,7 +19,7 @@ PI_PKG := @earendil-works/pi-coding-agent
 BUN_HOME := $(or $(BUN_INSTALL),$(HOME)/.bun)
 BUN_BIN := $(BUN_HOME)/bin
 
-.PHONY: help install install-bun restore-bun-pi config-install sync setup dist release
+.PHONY: help install install-bun restore-bun-pi config-install sync setup skill-group dist release
 
 help:
 	@printf '%s\n' \
@@ -34,6 +34,7 @@ help:
 		'  make config-install       Copy repo .pi/agent -> ~/.pi/agent only' \
 		'  make sync                 Copy live ~/.pi/agent -> repo .pi/agent' \
 		'  make setup                Interactive provider/auth bootstrap; writes userprofile.json' \
+		'  make skill-group          Create/update a custom skill group in userprofile.json' \
 		'  make dist                  Build pi-setup binaries with embedded snapshot' \
 		'  make release               Publish a GitHub release: snapshot + binaries' \
 		'' \
@@ -107,6 +108,9 @@ sync:
 
 setup:
 	$(CLI) setup $(ARGS)
+
+skill-group:
+	$(CLI) skill-group $(ARGS)
 
 
 dist:
