@@ -4,7 +4,7 @@
 
 `process.ts` launches AGY from a private temporary directory and uses newline-delimited JSON over stdin and stdout. Before sending the first message, Pi checks that AGY selected the configured agent and did not enable automatic permission approval.
 
-Pi reuses one AGY process across human turns and tool continuations. Session changes, compaction, and `/tree` navigation close the previous chat. The next request opens a fresh chat with the current Pi transcript. Changing the model or thinking level also opens a fresh chat if it changes the selected AGY variant. Capability requests and requests that disable tool use get separate chats without tool access.
+Pi reuses one AGY process across human turns and tool continuations. Session changes, compaction, `/tree` navigation, and model changes close the previous chat and open a fresh one from the current Pi transcript. When you change the thinking level for the same model and that selects a different AGY variant, Pi ends the idle AGY process and resumes the same AGY conversation with `--conversation` and the new `--model` variant in the same temporary directory. Resumed requests keep the existing conversation ID, cumulative usage baseline, and prior notices without replaying the transcript. Capability requests and requests that disable tool use get separate chats without tool access.
 
 After AGY exits, Pi uses `agy conversations clean` to remove the local conversation by full ID. Session shutdown waits for pending cleanup, including when the custom `/delete` or `/xdelete` command closes the session. If the command fails or exceeds its five-second timeout, AGY may leave the conversation on disk. Pi does not scan or delete conversations from earlier runs.
 

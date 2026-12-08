@@ -11,11 +11,13 @@ export function object(value: unknown): Record<string, unknown> | undefined {
 		? value as Record<string, unknown> : undefined;
 }
 
-export function argsFor(model: string) {
+export function argsFor(model: string, conversationId?: string) {
 	return [
 		"--agent", AGENT, "--print=", "--input-format", "stream-json",
 		"--output-format", "stream-json", "--print-timeout", `${TURN_MS / 1000}s`,
-		"--disable-slash-commands", "--model", model, "--mode", "plan", "--sandbox",
+		"--disable-slash-commands", "--model", model,
+		...(conversationId ? ["--conversation", conversationId] : []),
+		"--mode", "plan", "--sandbox",
 	];
 }
 
@@ -151,12 +153,19 @@ export function parseToolReply(text: string, tools: readonly Tool[]): ToolReply 
 	return { kind: "tools", calls, prose: text.slice(0, blocks[first].open).trimEnd() };
 }
 
+function lastIndex<T>(items: readonly T[], match: (item: T) => boolean): number {
+	for (let index = items.length - 1; index >= 0; index -= 1) {
+		if (match(items[index])) return index;
+	}
+	return -1;
+}
+
 export function inputLine(context: TranscriptContext, cwd: string, notices: readonly string[], continuing: boolean) {
 	const messages = context.messages.filter((message) => message.role !== "system");
-	const lastAgyReply = messages.findLastIndex((message) => message.role === "assistant" && message.provider === "agy-cli");
+	const lastAgyReply = lastIndex(messages, (message) => message.role === "assistant" && message.provider === "agy-cli");
 	const start = continuing ? lastAgyReply + 1 : 0;
 	const replay = start === 0;
-	const latestUser = replay ? messages.findLastIndex((message) => message.role === "user") : -1;
+	const latestUser = replay ? lastIndex(messages, (message) => message.role === "user") : -1;
 	const split = latestUser > 0;
 	const history = messages.slice(start).map((message) => message.role === "toolResult"
 		? { role: message.role, ...toolResult(message) }

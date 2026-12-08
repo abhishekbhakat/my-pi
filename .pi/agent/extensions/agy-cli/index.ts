@@ -19,7 +19,7 @@ const MODEL_LEVELS = new Map<string, Record<ModelThinkingLevel, string | null>>(
 ]);
 
 type TurnState = { corrections: number; lastCallIds?: ReadonlySet<string> };
-type Connection = { key: string; chat: AgyChat; seeded: boolean; instructions?: string; catalog?: string };
+type Connection = { modelId: string; key: string; chat: AgyChat; seeded: boolean; instructions?: string; catalog?: string };
 
 function resolveAgyModel(modelId: string, options?: SimpleStreamOptions) {
 	const levels = MODEL_LEVELS.get(modelId);
@@ -156,17 +156,29 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 			});
 			const key = resolveAgyModel(model.id, options);
 			let connection = standalone ? undefined : mainChat;
-			if (connection && (connection.key !== key || connection.chat.closed)) {
+			if (connection && (connection.chat.closed || connection.modelId !== model.id)) {
 				mainChat = undefined;
 				await closeChat(connection.chat);
 				connection = undefined;
+			}
+			if (connection && connection.key !== key) {
+				if (connection.seeded && connection.chat.switchModel) {
+					chat = connection.chat;
+					await connection.chat.switchModel(key, signal);
+					signal.throwIfAborted();
+					connection.key = key;
+				} else {
+					mainChat = undefined;
+					await closeChat(connection.chat);
+					connection = undefined;
+				}
 			}
 			if (!connection) {
 				signal.throwIfAborted();
 				opening = launch(key, signal);
 				chat = await opening;
 				signal.throwIfAborted();
-				connection = { key, chat, seeded: false };
+				connection = { modelId: model.id, key, chat, seeded: false };
 				if (!standalone) mainChat = connection;
 			}
 			chat = connection.chat;
