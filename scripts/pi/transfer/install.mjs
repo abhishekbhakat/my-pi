@@ -14,6 +14,8 @@ import {
   updatePiAndExtensions,
 } from "../toolchain/bun-cli.mjs";
 import { ensureRtk } from "../toolchain/rtk.mjs";
+import { ensureMonid } from "../toolchain/monid.mjs";
+import { resolveAllowedSkills } from "../skill-groups.mjs";
 import { run } from "../toolchain/run.mjs";
 import { mergeAuth } from "./merge-auth.mjs";
 import { ensureBinInPath } from "./bin-path.mjs";
@@ -42,6 +44,12 @@ export function install(flags) {
     throw error;
   }
   const sourceAgent = staged.agentDir;
+
+  if (!flags.configOnly) {
+    const effectiveGroups = flags.skillGroups ?? staged.skillGroups ?? ["coder"];
+    const allowed = resolveAllowedSkills(effectiveGroups, staged.customSkillGroups ?? {});
+    if (allowed.has("monid-sft")) ensureMonid();
+  }
 
   try {
     console.log(`Copying .pi/agent -> ${HOME_AGENT}\n`);
