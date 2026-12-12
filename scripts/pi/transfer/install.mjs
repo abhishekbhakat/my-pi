@@ -15,6 +15,7 @@ import {
 } from "../toolchain/bun-cli.mjs";
 import { ensureRtk } from "../toolchain/rtk.mjs";
 import { ensureMonid } from "../toolchain/monid.mjs";
+import { ensureLightpanda } from "../toolchain/lightpanda.mjs";
 import { resolveAllowedSkills } from "../skill-groups.mjs";
 import { run } from "../toolchain/run.mjs";
 import { mergeAuth } from "./merge-auth.mjs";
@@ -49,6 +50,7 @@ export function install(flags) {
     const effectiveGroups = flags.skillGroups ?? staged.skillGroups ?? ["coder"];
     const allowed = resolveAllowedSkills(effectiveGroups, staged.customSkillGroups ?? {});
     if (allowed.has("monid-sft")) ensureMonid();
+    if (allowed.has("lightpanda-agent-skill") || allowed.has("browser-use")) ensureLightpanda();
   }
 
   try {
