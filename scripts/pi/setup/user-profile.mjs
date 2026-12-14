@@ -16,6 +16,7 @@ export const USER_PROFILE_VERSION = 1;
 
 /** Keys of settings.json that setup manages and userprofile.json may carry. */
 const SETTINGS_KEYS = new Set(["enabledModels", "defaultProvider", "defaultModel", "modelThinkingLevels"]);
+const CLARITY_LEVELS = ["L1", "L2", "L3"];
 
 /** api_key entries of an auth.json object. OAuth entries never travel in the profile. */
 export function apiKeyEntries(auth) {  const out = {};
@@ -263,6 +264,18 @@ function applyAuthProfile(agentDir, auth) {
   return { applied, skipped };
 }
 
+/** Write clarity.json into the staged agent dir from profile.clarity. */
+function applyClarityProfile(agentDir, clarity) {
+  const raw = isPlainObject(clarity) ? clarity.level : clarity;
+  if (typeof raw !== "string") throw new SetupAbort('clarity must be "L1", "L2", or "L3"');
+  const value = raw.trim().toUpperCase();
+  const level = CLARITY_LEVELS.find((item) => item === value || item.slice(1) === value);
+  if (!level) throw new SetupAbort(`unknown clarity level ${JSON.stringify(raw)} (expected L1, L2, or L3)`);
+  const clarityPath = path.join(agentDir, "clarity.json");
+  writeAtomic(clarityPath, `${JSON.stringify({ level, updatedAt: Date.now() }, null, 2)}\n`);
+  return { applied: [level], skipped: [] };
+}
+
 /**
  * Apply userprofile.json onto a copied agent dir. Structural problems warn and
  * fall back to repo defaults; install never aborts on profile issues.
@@ -311,6 +324,7 @@ export function applyUserProfile(
     ["deciders", profile.deciders, applyDecidersProfile],
     ["capabilities", profile.capabilities, applyCapabilitiesProfile],
     ["auth", profile.auth, applyAuthProfile],
+    ["clarity", profile.clarity, applyClarityProfile],
   ];
   for (const [name, sectionData, applier] of sections) {
     if (sectionData === undefined) continue;

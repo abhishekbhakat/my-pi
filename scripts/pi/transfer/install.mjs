@@ -16,6 +16,7 @@ import {
 import { ensureRtk } from "../toolchain/rtk.mjs";
 import { ensureMonid } from "../toolchain/monid.mjs";
 import { ensureLightpanda } from "../toolchain/lightpanda.mjs";
+import { ensureXurl } from "../toolchain/xurl.mjs";
 import { resolveAllowedSkills } from "../skill-groups.mjs";
 import { run } from "../toolchain/run.mjs";
 import { mergeAuth } from "./merge-auth.mjs";
@@ -51,6 +52,7 @@ export function install(flags) {
     const allowed = resolveAllowedSkills(effectiveGroups, staged.customSkillGroups ?? {});
     if (allowed.has("monid-sft")) ensureMonid();
     if (allowed.has("lightpanda-agent-skill") || allowed.has("browser-use")) ensureLightpanda();
+    if (allowed.has("xurl") || allowed.has("xurl-posts")) ensureXurl();
   }
 
   try {
@@ -102,6 +104,12 @@ export function install(flags) {
       if (!exists(src)) continue;
       fs.copyFileSync(src, path.join(HOME_AGENT, file));
       console.log(`  Copied ${file}`);
+      copied += 1;
+    }
+    const claritySrc = path.join(sourceAgent, "clarity.json");
+    if (exists(claritySrc)) {
+      fs.copyFileSync(claritySrc, path.join(HOME_AGENT, "clarity.json"));
+      console.log("  Copied clarity.json");
       copied += 1;
     }
     const packageActions = Array.isArray(staged.packageActions) ? staged.packageActions : [];

@@ -7,14 +7,15 @@ export function ensureMonid() {
     console.log("  monid already on PATH\n");
     return;
   }
-  if (!commandOnPath("npm")) {
-    console.log("  WARNING: npm not found; skipping monid install. Install manually with `npm install -g @monid-ai/cli`.\n");
+  const pm = commandOnPath("bun") ? "bun" : commandOnPath("npm") ? "npm" : null;
+  if (!pm) {
+    console.log("  WARNING: bun/npm not found; skipping monid install. Install manually with `bun install -g @monid-ai/cli`.\n");
     return;
   }
-  console.log("  monid missing; running npm install -g @monid-ai/cli");
-  const result = run("npm", ["install", "-g", "@monid-ai/cli"], REPO_ROOT, {
+  console.log(`  monid missing; running ${pm} install -g @monid-ai/cli`);
+  const result = run(pm, ["install", "-g", "@monid-ai/cli"], REPO_ROOT, {
     stdio: "inherit",
-    label: "npm install -g @monid-ai/cli",
+    label: `${pm} install -g @monid-ai/cli`,
   });
   if (result.status !== 0) {
     console.log(

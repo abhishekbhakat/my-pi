@@ -2,6 +2,7 @@
 	"name": "pi-agent-extensions",
 	"version": "1.0.0",
 	"imports": {
+		"#clarity": "./clarity/index.ts",
 		"#compact-cards": "./compact-tools/cards.ts",
 		"#compact-blocks": "./compact-tools/blocks.ts",
 		"#compact-constants": "./compact-tools/constants.ts",
