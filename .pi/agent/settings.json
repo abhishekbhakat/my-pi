@@ -8,7 +8,7 @@
     "anthropic/claude-haiku-5-5": "max",
     "anthropic/claude-opus-5-5": "max",
     "anthropic/claude-sonnet-5-5": "xhigh",
-    "deepseek/deepseek-flash": "off",
+    "deepseek/deepseek-flash": "high",
     "kimi-coding/k3.1-pro": "max",
     "kimi-coding/k3.1-pro-highspeed": "low",
     "openai/gpt-6.3-astra": "low",

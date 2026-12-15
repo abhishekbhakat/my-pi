@@ -11,6 +11,16 @@ const INHERITED_ENV = [
 	"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
 	"SystemRoot", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP",
 ];
+export const AGY_ENV = {
+	AGY_CLI_DISABLE_AUTO_UPDATE: "1",
+	AGY_CLI_GRAPHICS: "off",
+	AGY_CLI_DISABLE_LATEX: "1",
+	AGY_CLI_DISABLE_INLINE_MERMAID: "1",
+	AGY_CLI_DISABLE_MERMAID_ASCII: "1",
+	AGY_CLI_HIDE_LOGO: "1",
+	AGY_CLI_HIDE_ACCOUNT_INFO: "1",
+	AGY_CLI_OSC94: "off",
+} as const;
 
 export type AgyTransport = {
 	source: AsyncIterable<string>;
@@ -19,8 +29,11 @@ export type AgyTransport = {
 };
 
 export function inheritedEnv(): NodeJS.ProcessEnv {
-	return Object.fromEntries(INHERITED_ENV.flatMap((name) =>
-		process.env[name] === undefined ? [] : [[name, process.env[name]]]));
+	return {
+		...Object.fromEntries(INHERITED_ENV.flatMap((name) =>
+			process.env[name] === undefined ? [] : [[name, process.env[name]]])),
+		...AGY_ENV,
+	};
 }
 
 function killChild(child: ChildProcess) {

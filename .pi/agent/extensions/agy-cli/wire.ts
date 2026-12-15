@@ -3,6 +3,24 @@ import type { JsonObject, Message, Tool, ToolCall, TranscriptContext, Usage } fr
 
 export const AGENT = "pi-bridge";
 export const TURN_MS = 240_000;
+export const AGY_SETTINGS = {
+	runningLightSpeed: "off",
+	verbosity: "low",
+	showTips: false,
+	showFeedbackSurvey: false,
+	hideActiveItems: true,
+	showThinking: false,
+	usageIndicators: [],
+	notifications: false,
+	historySize: 0,
+	enableTerminalSandbox: false,
+	copyOnSelect: false,
+	disableSlashCommands: true,
+	permissions: {
+		deny: ["command(*)", "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "mcp(*)"],
+	},
+} as const;
+export const AGY_SETTINGS_JSON = JSON.stringify(AGY_SETTINGS);
 
 const ACTION_FORMAT = 'End a request for Pi actions with one fenced JSON block containing {"tool": "<name>", "args": {...}} or an array of those objects.';
 
@@ -15,7 +33,7 @@ export function argsFor(model: string, conversationId?: string) {
 	return [
 		"--agent", AGENT, "--print=", "--input-format", "stream-json",
 		"--output-format", "stream-json", "--print-timeout", `${TURN_MS / 1000}s`,
-		"--disable-slash-commands", "--model", model,
+		"--disable-slash-commands", "--settings", AGY_SETTINGS_JSON, "--model", model,
 		...(conversationId ? ["--conversation", conversationId] : []),
 		"--mode", "plan", "--sandbox",
 	];
@@ -24,7 +42,8 @@ export function argsFor(model: string, conversationId?: string) {
 export function agentFile() {
 	return [
 		"---", `name: ${AGENT}`, "description: Text-only planning assistant for Pi.",
-		"mainAgent: true", "subagent: false", "commandExecutionPolicy: off", "tools: []", "---", "",
+		"mainAgent: true", "subagent: false", "commandExecutionPolicy: off",
+		"excludeDefaultComponents: true", "tools: []", "---", "",
 		"# System Prompt", "",
 		"Help the Pi coding agent and its user through this automated text relay.",
 		"Never call AGY tools, including built-in manage_task; calling any native tool aborts this session. Request Pi tools only via the fenced JSON block below.",

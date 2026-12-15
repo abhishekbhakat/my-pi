@@ -14,7 +14,7 @@ Pi checks the batch against its active tool list and the declared argument requi
 
 ## Data and permissions
 
-Pi configures the AGY agent with `tools: []` and `commandExecutionPolicy: off`, then starts it in plan mode with `--sandbox` and a limited environment. Pi closes the chat if AGY reports a native tool step or subagent step. That check cannot undo an action that started, and the launch flags do not establish OS-level isolation.
+Pi configures the temporary `pi-bridge` agent with `excludeDefaultComponents: true` (dropping AGY's default skills, rules, MCP server list, and subagent prompt sections for this agent), `tools: []`, and `commandExecutionPolicy: off`. It launches AGY in plan mode with `--sandbox`, session-only lightweight `--settings` (including runtime `permissions.deny` rules for file, shell, URL, and MCP actions), and a limited environment with process-local `AGY_CLI_*` toggles. The extension does not write global AGY configuration under `~/.gemini/**`. Pi still closes the chat if AGY reports a native tool step or subagent step. That check cannot undo an action that started, and the launch flags do not establish OS-level isolation.
 
 Google receives the workspace instructions, workspace path, tool catalog, and transcript excerpts you send through AGY. Those excerpts can include tool results and refusals. Use a workspace whose contents you can share with Google.
 

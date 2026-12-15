@@ -920,13 +920,14 @@
         },
         {
           "id": "deepseek-v4.1-flash-abliterated",
-          "name": "DeepSeek V4.1 Flash Abliterated",
+          "name": "DeepSeek V4.1 Flash 1214 Abliterated",
           "reasoning": true,
           "input": [
-            "text"
+            "text",
+            "image"
           ],
           "contextWindow": 262144,
-          "maxTokens": 262144,
+          "maxTokens": 131072,
           "compat": {
             "thinkingFormat": "deepseek"
           },
@@ -934,9 +935,9 @@
             "off": "none",
             "minimal": null,
             "low": "low",
-            "medium": null,
+            "medium": "medium",
             "high": "high",
-            "xhigh": null,
+            "xhigh": "xhigh",
             "max": "max"
           }
         },
