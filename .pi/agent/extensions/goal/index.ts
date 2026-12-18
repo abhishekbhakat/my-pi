@@ -18,8 +18,8 @@ const TICK_MS = 1_000;
 
 const USAGE = [
 	"Usage:",
-	"  /goal <task>                         Start goal (check-in every 2m, max 20)",
-	"  /goal --every 3m --max 15 <task>     Custom interval (10s..24h) and cap (0=unlimited)",
+	"  /goal <task>                         Start goal (check-in every 2m, unlimited)",
+	"  /goal --every 3m --max 15 <task>     Custom interval (10s..24h) and optional check-in cap",
 	"  /goal --attach [--every 2m] <task>   Arm timer for ongoing work without sending prompt now",
 	"  /goal status                         Show current goal and countdown",
 	"  /goal stop                           Stop active goal (user-only)",

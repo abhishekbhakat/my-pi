@@ -2,7 +2,7 @@ export const GOAL_ENTRY_TYPE = "goal";
 export const DEFAULT_INTERVAL_MS = 2 * 60_000; // 2 minutes
 export const MIN_INTERVAL_MS = 10_000; // 10 seconds
 export const MAX_INTERVAL_MS = 24 * 60 * 60_000; // 24 hours
-export const DEFAULT_MAX_NUDGES = 20;
+export const DEFAULT_MAX_NUDGES = 0; // 0 = unlimited
 
 export type GoalStatus = "inactive" | "active" | "completed" | "stopped" | "exhausted";
 
