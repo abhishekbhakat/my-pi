@@ -287,6 +287,21 @@ export async function executeCapability(
 			capabilityTools: boolean,
 			roundLabel: string,
 		) => {
+			// Providers may report their current phase (for example AGY: starting, thinking) before
+			// any content streams. The heartbeat below shows it with elapsed time so the panel never
+			// looks frozen while the model has not produced output yet.
+			const started = Date.now();
+			let phase = "";
+			let streamed = false;
+			const heartbeat = setInterval(() => {
+				if (streamed || signal?.aborted) return;
+				const seconds = Math.round((Date.now() - started) / 1000);
+				onUpdate?.({
+					content: [{ type: "text", text: `${roundLabel}${phase || `Waiting for ${def.model}`}... ${seconds}s` }],
+					details: { status: "waiting", capability: def.toolName, paths: context.autoPaths },
+				});
+			}, 1000);
+			heartbeat.unref?.();
 			const requestOptions = {
 				apiKey: auth.apiKey,
 				headers: auth.headers,
@@ -298,6 +313,7 @@ export async function executeCapability(
 				metadata: {
 					capability: def.toolName,
 					capabilityTools,
+					onProgress: (message?: string) => { phase = message ?? ""; },
 				},
 			};
 			const requestContext = {
@@ -305,37 +321,42 @@ export async function executeCapability(
 				tools,
 				messages,
 			};
-			const transcript = normalizeContext(requestContext);
-			assertCapabilityTools(tools.map(tool => tool.name), getCurrentTools(transcript.messages), `${model.provider}/${model.id}`);
-			const eventStream = provider
-				? provider.stream(model, transcript, requestOptions)
-				: piAiStream(model, requestContext, requestOptions);
+			try {
+				const transcript = normalizeContext(requestContext);
+				assertCapabilityTools(tools.map(tool => tool.name), getCurrentTools(transcript.messages), `${model.provider}/${model.id}`);
+				const eventStream = provider
+					? provider.stream(model, transcript, requestOptions)
+					: piAiStream(model, requestContext, requestOptions);
 
-			let lastPublish = 0;
-			let lastPreview = "";
-			for await (const event of eventStream) {
-				if (signal?.aborted) break;
-				const partial = "partial" in event ? event.partial : undefined;
-				if (!partial) continue;
-				const source = extractPartialStreamSource(partial);
-				if (!source) continue;
-				const preview = formatStreamingPreview(source, input.previewLines ?? 2);
-				if (!preview || preview === lastPreview) continue;
-				const now = Date.now();
-				if (lastPreview && now - lastPublish < 120) continue;
-				lastPublish = now;
-				lastPreview = preview;
-				onUpdate?.({
-					content: [{ type: "text", text: `${roundLabel}${preview}` }],
-					details: {
-						status: "streaming",
-						streamKind: source.kind,
-						capability: def.toolName,
-						paths: context.autoPaths,
-					},
-				});
+				let lastPublish = 0;
+				let lastPreview = "";
+				for await (const event of eventStream) {
+					if (signal?.aborted) break;
+					const partial = "partial" in event ? event.partial : undefined;
+					if (!partial) continue;
+					const source = extractPartialStreamSource(partial);
+					if (!source) continue;
+					const preview = formatStreamingPreview(source, input.previewLines ?? 2);
+					if (!preview || preview === lastPreview) continue;
+					const now = Date.now();
+					if (lastPreview && now - lastPublish < 120) continue;
+					lastPublish = now;
+					lastPreview = preview;
+					streamed = true;
+					onUpdate?.({
+						content: [{ type: "text", text: `${roundLabel}${preview}` }],
+						details: {
+							status: "streaming",
+							streamKind: source.kind,
+							capability: def.toolName,
+							paths: context.autoPaths,
+						},
+					});
+				}
+				return await eventStream.result();
+			} finally {
+				clearInterval(heartbeat);
 			}
-			return await eventStream.result();
 		};
 
 		let messages: Message[] = [

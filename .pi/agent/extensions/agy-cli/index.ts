@@ -90,9 +90,18 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy, clear = () =>
 				busy = false;
 			}
 		}
+		// Capability callers may pass metadata.onProgress to show AGY's phase before any content streams.
+		const onProgress = options?.metadata?.onProgress;
+		const reportPhase = typeof onProgress === "function" ? onProgress as (message?: string) => void : undefined;
 		// Main turns show AGY's phase in Pi's working line. Pass nothing to restore the default.
 		function progress(message?: string) {
-			if (message === phase || (message !== undefined && !ownsMain)) return;
+			if (message === phase) return;
+			if (reportPhase && !ownsMain) {
+				phase = message;
+				try { reportPhase(message); } catch { /* Progress display is optional. */ }
+				return;
+			}
+			if (message !== undefined && !ownsMain) return;
 			phase = message;
 			try { session?.ui.setWorkingMessage(message); } catch { /* Some run modes have no working line. */ }
 		}
