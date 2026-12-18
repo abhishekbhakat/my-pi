@@ -12,6 +12,12 @@ import { Container } from "@earendil-works/pi-tui";
 import { buildToolBlock, WidthAwareLines } from "#compact-cards";
 import { compactToolRenderers } from "#compact-blocks";
 import { compactCodemodeRenderers } from "#compact-codemode";
+import {
+	prepareToolArguments,
+	shapeBashError,
+	shapeBashResult,
+	shapeReadResult,
+} from "#compact-shaping";
 import { compactJobSummary } from "#jobs-format";
 import { ELAPSED_KEY, TOOL_NAMES, type ToolName } from "#compact-constants";
 
@@ -164,17 +170,30 @@ export function registerCompactTools(pi: ExtensionAPI): void {
 	}
 
 	function register(name: keyof BuiltInTools, source: BuiltInTools[keyof BuiltInTools], description?: string): void {
+		const basePrepare = (source as any).prepareArguments as ((input: unknown) => unknown) | undefined;
 		pi.registerTool({
 			name,
 			label: name,
 			description: description ?? source.description,
 			parameters: source.parameters,
+			outputSchema: (source as any).outputSchema,
+			constrainedSampling: (source as any).constrainedSampling,
+			executionMode: (source as any).executionMode,
 			promptSnippet: (source as any).promptSnippet,
 			promptGuidelines: (source as any).promptGuidelines,
+			prepareArguments: (args) => prepareToolArguments(name, args, basePrepare),
 			...compactToolRenderersFor(name),
 			async execute(toolCallId, params, signal, onUpdate, ctx) {
 				const tools = getTools(ctx.cwd);
-				return tools[name].execute(toolCallId, params as never, signal, onUpdate);
+				try {
+					const result = await (tools[name].execute as any)(toolCallId, params, signal, onUpdate, ctx);
+					if (name === "bash") return shapeBashResult(result);
+					if (name === "read") return shapeReadResult(result, (params ?? {}) as Record<string, unknown>);
+					return result;
+				} catch (error) {
+					if (name === "bash") throw shapeBashError(error);
+					throw error;
+				}
 			},
 		});
 	}

@@ -51,7 +51,7 @@ function contentBlocks(result: any): any[] {
 
 function isImageReadResult(result: any, text: string): boolean {
 	if (contentBlocks(result).some((item) => item?.type === "image")) return true;
-	return /^Read image file\b/i.test(text.trim());
+	return /^(?:Read image file\b|Image\s+\S+\s+\[)/i.test(text.trim());
 }
 
 export function argDetail(name: ToolName, args: Record<string, unknown>): string {
