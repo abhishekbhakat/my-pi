@@ -14,7 +14,7 @@ Pi checks the batch against its active tool list and the declared argument requi
 
 ## Data and permissions
 
-Pi configures the temporary `pi-bridge` agent with `excludeDefaultComponents: true` (dropping AGY's default skills, rules, MCP server list, and subagent prompt sections for this agent), `tools: []`, and `commandExecutionPolicy: off`. It launches AGY in plan mode with `--sandbox`, session-only lightweight `--settings` (including runtime `permissions.deny` rules for file, shell, URL, and MCP actions), and a limited environment with process-local `AGY_CLI_*` toggles. The extension does not write global AGY configuration under `~/.gemini/**`. Pi still closes the chat if AGY reports a native tool step or subagent step. That check cannot undo an action that started, and the launch flags do not establish OS-level isolation.
+Pi configures the temporary `pi-bridge` agent with `excludeDefaultComponents: true` (dropping AGY's default skills, rules, MCP server list, and subagent prompt sections for this agent), `tools: []`, and `commandExecutionPolicy: off`. It launches AGY in plan mode with `--sandbox`, session-only lightweight `--settings` (including runtime `permissions.deny` rules for file, shell, URL, and MCP actions), and a limited environment with process-local `AGY_CLI_*` toggles. The extension does not write global AGY configuration under `~/.gemini/**`. Only `/agy-clear` deletes AGY data there, after you confirm. Pi still closes the chat if AGY reports a native tool step or subagent step. That check cannot undo an action that started, and the launch flags do not establish OS-level isolation.
 
 Google receives the workspace instructions, workspace path, tool catalog, and transcript excerpts you send through AGY. Those excerpts can include tool results and refusals. Use a workspace whose contents you can share with Google.
 
@@ -23,5 +23,9 @@ Google receives the workspace instructions, workspace path, tool catalog, and tr
 AGY 1.6.0 drops everything after about the first 192 KB of one message, without an error. Pi never sends a message over 150,000 bytes. It sends a longer transcript in parts and requires AGY to echo a random `END` code after each part, so a cut part stops the turn instead of losing history.
 
 Pressing Esc or interrupting a helper keeps the AGY conversation, and the next turn resumes it with `--conversation`. While AGY works, Pi streams its thinking summary and reply text and shows the current phase in the working line.
+
+## Commands
+
+`/agy-clear` deletes AGY CLI data under `~/.gemini/antigravity-cli` after you confirm. It keeps `settings.json`, `bin`, `mcp`, and `antigravity-oauth-token`, so AGY stays configured and signed in. It deletes saved conversations, their `brain` folders, and log files right away, but skips any conversation another process has open. It deletes everything else, including `history.jsonl`, `knowledge`, `cache`, and `conversation_summaries.db`, only when no other `agy` process is running. Otherwise it reports how many are running. Close the other AGY sessions and run it again. Other Pi sessions that lose their AGY conversation start a fresh chat on their next turn and replay their history from Pi's transcript.
 
 See [design.md](design.md) for chat resets, delivery in parts, progress, and tool catalog delivery.

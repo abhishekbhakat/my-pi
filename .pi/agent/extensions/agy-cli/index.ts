@@ -1,56 +1,26 @@
 import {
 	createAssistantMessageEventStream,
 	getCurrentSystemPrompt, getCurrentTools,
-	type Api, type AssistantMessage, type Model, type ModelThinkingLevel, type SimpleStreamOptions, type TranscriptContext, type Usage,
+	type Api, type AssistantMessage, type Model, type SimpleStreamOptions, type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { clearAgyData, registerClearCommand } from "#agy-cli-clear";
 import { openAgy, type AgyChat, type AgyReply, type AgyRequest } from "#agy-cli-process";
+import { addUsage, CONTEXT_WINDOW, MAX_OUTPUT_TOKENS, MODEL_LEVELS, resolveAgyModel } from "#agy-cli-models";
 import { liveReply, visiblePrefix } from "#agy-cli-progress";
 import { byteLength, inputContent, PART_BYTES, sendParts } from "#agy-cli-seed";
 import { emptyUsage, encodeUserText, object, parseToolReply, toolCatalog, trailingToolResults, TURN_MS } from "#agy-cli-wire";
 
 const PROVIDER = "agy-cli";
-const CARBON_LEVELS = {
-	off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: null, max: null,
-};
-const EXTENDED_LEVELS = { ...CARBON_LEVELS, xhigh: "xhigh" };
-const MODEL_LEVELS = new Map<string, Record<ModelThinkingLevel, string | null>>([
-	["gemini-4-neon", EXTENDED_LEVELS],
-	["gemini-4-carbon", CARBON_LEVELS],
-	["gemini-4-hydrogen", EXTENDED_LEVELS],
-]);
 
 type TurnState = { corrections: number; lastCallIds?: ReadonlySet<string> };
 type Connection = { modelId: string; key: string; chat: AgyChat; seeded: boolean; instructions?: string; catalog?: string };
-
-function resolveAgyModel(modelId: string, options?: SimpleStreamOptions) {
-	const levels = MODEL_LEVELS.get(modelId);
-	if (!levels) throw new Error(`Unknown AGY model: ${modelId}.`);
-	const explicit = options?.metadata?.agyEffort;
-	if (explicit !== undefined) {
-		if (typeof explicit !== "string" || !Object.values(levels).includes(explicit)) {
-			throw new Error("Invalid AGY effort override.");
-		}
-		return `${modelId}-${explicit}`;
-	}
-	const requested = options?.reasoning ?? "low";
-	const effort = levels[requested] ?? (requested === "max" || requested === "xhigh" ? levels.xhigh ?? levels.high : levels.low);
-	return `${modelId}-${effort}`;
-}
-
-function addUsage(total: Usage, usage: Usage) {
-	// Corrections add generation work, but Pi checks context size using the last reply.
-	for (const key of ["input", "cacheRead", "cacheWrite", "totalTokens"] as const) total[key] = usage[key];
-	total.output += usage.output;
-	if (usage.reasoning !== undefined) total.reasoning = (total.reasoning ?? 0) + usage.reasoning;
-	for (const key of ["input", "output", "cacheRead", "cacheWrite", "total"] as const) total.cost[key] += usage.cost[key];
-}
 
 export default function agyCli(pi: ExtensionAPI) {
 	registerAgyCli(pi);
 }
 
-export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
+export function registerAgyCli(pi: ExtensionAPI, launch = openAgy, clear = () => clearAgyData()) {
 	const active = new Map<AbortController, (reason: Error) => Promise<void>>();
 	const pendingCloses = new Set<Promise<void>>();
 	const closesByChat = new WeakMap<AgyChat, Promise<void>>();
@@ -89,12 +59,16 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 		main = undefined;
 		return resetChat("Pi navigated session tree.");
 	});
-	pi.on("session_shutdown", async () => {
-		session = undefined;
+	async function closeAll(reason: string) {
 		main = undefined;
-		await resetChat("Pi session closed.");
+		await resetChat(reason);
 		while (pendingCloses.size) await Promise.all(pendingCloses);
+	}
+	pi.on("session_shutdown", () => {
+		session = undefined;
+		return closeAll("Pi session closed.");
 	});
+	registerClearCommand(pi, { busy: () => busy || active.size > 0, closeChats: () => closeAll("Pi cleared AGY data."), clear });
 
 	function streamSimple(model: Model<Api>, context: TranscriptContext, options?: SimpleStreamOptions) {
 		const stream = createAssistantMessageEventStream();
@@ -166,9 +140,21 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 					const resuming = connection.chat;
 					chat = resuming;
 					progress(resuming.suspended ? "AGY: resuming conversation" : "AGY: switching model");
-					await timed((requestSignal) => resuming.switchModel!(key, requestSignal));
+					// A resume fails when AGY no longer has the conversation, for example after /agy-clear in
+					// another session. Start a fresh chat that replays the transcript instead of failing the turn.
+					const resumed = await timed((requestSignal) => resuming.switchModel!(key, requestSignal)).then(() => true, (error: unknown) => {
+						if (signal.aborted) throw error;
+						return false;
+					});
 					signal.throwIfAborted();
-					connection.key = key;
+					if (resumed) connection.key = key;
+					else {
+						mainChat = undefined;
+						await closeChat(resuming);
+						connection = undefined;
+						chat = undefined;
+						timedOut = false;
+					}
 				} else {
 					mainChat = undefined;
 					await closeChat(connection.chat);
@@ -286,7 +272,7 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 	pi.registerProvider(PROVIDER, {
 		name: "Antigravity CLI (draft)", api: PROVIDER, baseUrl: "cli:agy", apiKey: "agy-local-cli",
 		models: Array.from(MODEL_LEVELS, ([id, thinkingLevelMap]) => ({
-			id, name: id, input: ["text"], reasoning: true, thinkingLevelMap, contextWindow: 262_144, maxTokens: 16_384,
+			id, name: id, input: ["text"], reasoning: true, thinkingLevelMap, contextWindow: CONTEXT_WINDOW, maxTokens: MAX_OUTPUT_TOKENS,
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		})),
 		streamSimple,

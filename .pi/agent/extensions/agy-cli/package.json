@@ -4,6 +4,8 @@
   "type": "module",
   "imports": {
     "#agy-cli": "./index.ts",
+    "#agy-cli-clear": "./clear.ts",
+    "#agy-cli-models": "./models.ts",
     "#agy-cli-process": "./process.ts",
     "#agy-cli-progress": "./progress.ts",
     "#agy-cli-seed": "./seed.ts",
