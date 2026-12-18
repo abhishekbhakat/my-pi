@@ -1,21 +1,27 @@
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import type { Usage } from "@earendil-works/pi-ai";
+import { readStepThinking } from "#agy-cli-progress";
 import { CONVERSATION_ID, inheritedEnv, MAX_WIRE_BYTES, removeConversation, spawnTransport, type AgyTransport } from "#agy-cli-transport";
-import { AGENT, agentFile, emptyUsage, extractStepThinking, object, parseEvents } from "#agy-cli-wire";
+import { AGENT, agentFile, emptyUsage, object, parseEvents } from "#agy-cli-wire";
 
 export type { AgyTransport };
 export type AgyReply = { text: string; deltas: string[]; usage: Usage; thinking?: string };
 export type AgyRequest = {
 	line: string;
 	signal: AbortSignal;
+	/** Keep the AGY conversation on abort so the next request can resume it with --conversation. */
+	resumable?: boolean;
 	onEvent?: (event: unknown) => void | Promise<void>;
 	onConversationStart?: (id: string) => void;
+	onDelta?: (text: string) => void;
+	onThinking?: (text: string) => void;
 };
 export type AgyChat = {
 	readonly closed: boolean;
+	/** The process stopped after an abort, but the conversation stays on disk for switchModel to resume. */
+	readonly suspended: boolean;
 	ask(request: AgyRequest): Promise<AgyReply>;
 	switchModel?(model: string, signal: AbortSignal): Promise<void>;
 	close(reason?: Error): Promise<void>;
@@ -26,31 +32,16 @@ type Call = {
 	request: AgyRequest;
 	deltas: string[];
 	stepIndex?: number;
+	/** Index of this request's user input step, which AGY reports before the model starts thinking. */
+	inputStep?: number;
 	bytes: number;
+	poll?: ReturnType<typeof setInterval>;
 	resolve: (reply: AgyReply) => void;
 	reject: (error: Error) => void;
 	abort: () => void;
 };
 
-export function readStepThinking(conversationId: string, stepIndex?: number): string | undefined {
-	if (!CONVERSATION_ID.test(conversationId)) return;
-	try {
-		const path = join(homedir(), ".gemini", "antigravity-cli", "conversations", `${conversationId}.db`);
-		const db = new DatabaseSync(path, { readOnly: true });
-		try {
-			const select = "SELECT step_payload FROM steps WHERE step_type = 15";
-			const row = stepIndex === undefined
-				? db.prepare(`${select} ORDER BY idx DESC LIMIT 1`).get()
-				: db.prepare(`${select} AND idx = ?`).get(stepIndex);
-			const payload = object(row)?.step_payload;
-			if (payload instanceof Uint8Array && payload.length <= MAX_WIRE_BYTES) return extractStepThinking(payload);
-		} finally {
-			db.close();
-		}
-	} catch {
-		// AGY may not have flushed this step yet, or its database format may differ.
-	}
-}
+const THINKING_POLL_MS = 1_000;
 
 // One active reader owns stdout across user lines. Fatal events stop the chat even between requests.
 export function connectAgy(
@@ -72,13 +63,48 @@ export function connectAgy(
 	let switching: Promise<void> | undefined;
 	let failure: Error | undefined;
 	let closing: Promise<void> | undefined;
+	let suspended = false;
 	const controller = new AbortController();
 
 	function detach() {
 		const current = call;
 		call = undefined;
-		if (current) current.request.signal.removeEventListener("abort", current.abort);
+		if (current) {
+			current.request.signal.removeEventListener("abort", current.abort);
+			clearInterval(current.poll);
+		}
 		return current;
+	}
+	// Stop the process but keep the conversation, so switchModel can resume it. Falls back to close.
+	function suspend(reason: Error) {
+		if (failure) return;
+		if (!ready || !conversationId || !CONVERSATION_ID.test(conversationId) || !reopen || switching) {
+			void close(reason);
+			return;
+		}
+		generation += 1;
+		ready = false;
+		init = undefined;
+		suspended = true;
+		detach()?.reject(reason);
+		void transport.stop(false).catch(() => false);
+	}
+	function watchThinking(current: Call) {
+		const id = conversationId;
+		const onThinking = current.request.onThinking;
+		if (!id || !onThinking) return;
+		let last = "";
+		current.poll = setInterval(() => {
+			// Wait for AGY to report this request's user input step. Response steps after it belong to
+			// this request; earlier ones belong to earlier requests, including an aborted one.
+			if (call !== current || current.inputStep === undefined) return;
+			let text: string | undefined;
+			try { text = readThinking(id, undefined, current.inputStep); } catch { return; }
+			if (!text || text === last) return;
+			last = text;
+			onThinking(text);
+		}, THINKING_POLL_MS);
+		current.poll.unref?.();
 	}
 	function close(reason = new Error("AGY chat closed.")) {
 		if (closing) return closing;
@@ -102,6 +128,7 @@ export function connectAgy(
 	}
 	function write(current: Call) {
 		current.request.signal.throwIfAborted();
+		watchThinking(current);
 		transport.send(current.request.line);
 	}
 	async function startRequest(current: Call, initEvent?: unknown) {
@@ -151,24 +178,30 @@ export function connectAgy(
 					}
 					await current?.request.onEvent?.(raw);
 					if (failure || myGen !== generation || !event) continue;
+					if (event.type === "input") {
+						if (current) current.inputStep ??= event.stepIndex;
+						continue;
+					}
 					if (!ready || !conversationId || !current) throw new Error("AGY produced an unexpected chat event.");
 					if (event.type === "delta") {
-						if (event.text) current.deltas.push(event.text);
 						if (event.stepIndex !== undefined) current.stepIndex = event.stepIndex;
+						if (event.text) {
+							current.deltas.push(event.text);
+							current.request.onDelta?.(event.text);
+						}
 					} else {
 						const result = object(object(raw)?.result);
 						if (result?.conversation_id !== conversationId) throw new Error("AGY changed conversation id mid-chat.");
 						const usage = emptyUsage();
 						if (object(result.usage)) {
-							// AGY 1.5.24 reports conversation totals, while Pi expects request usage.
-							for (const key of ["input", "output", "reasoning", "cacheRead", "cacheWrite", "totalTokens"] as const) {
+							// AGY reports conversation totals, while Pi expects request usage. AGY 1.6.0 counts uncached
+							// prompt tokens in input_tokens and cached ones in cache_read_tokens, so their deltas add up
+							// to this request's prompt, which is the context AGY holds. Pi compacts based on totalTokens.
+							for (const key of ["input", "output", "reasoning", "cacheRead", "cacheWrite"] as const) {
 								const total = event.usage[key] ?? 0;
 								usage[key] = Math.max(0, total - (usageSoFar[key] ?? 0));
 							}
-							const prompt = usage.input;
-							usage.cacheRead = Math.min(usage.cacheRead, prompt);
-							usage.input = prompt - usage.cacheRead;
-							usage.totalTokens = Math.max(usage.totalTokens, prompt + usage.output);
+							usage.totalTokens = usage.input + usage.cacheRead + usage.cacheWrite + usage.output;
 							usageSoFar = event.usage;
 						}
 						finish(current, conversationId, event.text, usage);
@@ -185,7 +218,7 @@ export function connectAgy(
 	async function switchModel(nextModel: string, signal: AbortSignal) {
 		if (failure) throw failure;
 		if (call || switching) throw new Error("AGY chat already has an active request.");
-		if (!ready || !conversationId || !CONVERSATION_ID.test(conversationId) || !reopen) {
+		if (!(ready || suspended) || !conversationId || !CONVERSATION_ID.test(conversationId) || !reopen) {
 			throw new Error("AGY chat cannot switch model before conversation starts.");
 		}
 		signal.throwIfAborted();
@@ -212,6 +245,7 @@ export function connectAgy(
 			startReader(next.source, myGen);
 			await readyPromise;
 			if (failure) throw failure;
+			suspended = false;
 		})();
 		switching = runSwitch;
 		let switchError: unknown;
@@ -228,14 +262,21 @@ export function connectAgy(
 	}
 
 	return {
-		get closed() { return failure !== undefined; }, close,
+		get closed() { return failure !== undefined; },
+		get suspended() { return suspended && failure === undefined; },
+		close,
 		...(reopen ? { switchModel } : {}),
 		ask(request) {
 			if (failure) return Promise.reject(failure);
 			if (call || switching) return Promise.reject(new Error("AGY chat already has an active request."));
+			if (suspended) return Promise.reject(new Error("AGY chat is suspended; resume it before asking."));
 			if (request.signal.aborted) return Promise.reject(request.signal.reason);
 			return new Promise((resolve, reject) => {
-				const abort = () => { void close(request.signal.reason).catch(() => {}); };
+				const abort = () => {
+					const reason = request.signal.reason instanceof Error ? request.signal.reason : new Error("AGY request aborted.");
+					if (request.resumable) suspend(reason);
+					else void close(reason).catch(() => {});
+				};
 				const current = { request, deltas: [], bytes: 0, resolve, reject, abort };
 				call = current;
 				request.signal.addEventListener("abort", abort, { once: true });

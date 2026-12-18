@@ -18,4 +18,10 @@ Pi configures the temporary `pi-bridge` agent with `excludeDefaultComponents: tr
 
 Google receives the workspace instructions, workspace path, tool catalog, and transcript excerpts you send through AGY. Those excerpts can include tool results and refusals. Use a workspace whose contents you can share with Google.
 
-See [design.md](design.md) for chat resets and tool catalog delivery.
+## Long transcripts and progress
+
+AGY 1.6.0 drops everything after about the first 192 KB of one message, without an error. Pi never sends a message over 150,000 bytes. It sends a longer transcript in parts and requires AGY to echo a random `END` code after each part, so a cut part stops the turn instead of losing history.
+
+Pressing Esc or interrupting a helper keeps the AGY conversation, and the next turn resumes it with `--conversation`. While AGY works, Pi streams its thinking summary and reply text and shows the current phase in the working line.
+
+See [design.md](design.md) for chat resets, delivery in parts, progress, and tool catalog delivery.

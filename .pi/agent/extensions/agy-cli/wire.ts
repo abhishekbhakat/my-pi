@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { JsonObject, Message, Tool, ToolCall, TranscriptContext, Usage } from "@earendil-works/pi-ai";
+import type { JsonObject, Message, Tool, ToolCall, Usage } from "@earendil-works/pi-ai";
 
 export const AGENT = "pi-bridge";
 export const TURN_MS = 240_000;
@@ -60,7 +60,7 @@ export function agentFile() {
 	].join("\n");
 }
 
-function textParts(message: Message) {
+export function textParts(message: Message) {
 	if (message.role === "system") return [];
 	const parts = typeof message.content === "string"
 		? [{ type: "text" as const, text: message.content }] : message.content;
@@ -172,38 +172,6 @@ export function parseToolReply(text: string, tools: readonly Tool[]): ToolReply 
 	return { kind: "tools", calls, prose: text.slice(0, blocks[first].open).trimEnd() };
 }
 
-function lastIndex<T>(items: readonly T[], match: (item: T) => boolean): number {
-	for (let index = items.length - 1; index >= 0; index -= 1) {
-		if (match(items[index])) return index;
-	}
-	return -1;
-}
-
-export function inputLine(context: TranscriptContext, cwd: string, notices: readonly string[], continuing: boolean) {
-	const messages = context.messages.filter((message) => message.role !== "system");
-	const lastAgyReply = lastIndex(messages, (message) => message.role === "assistant" && message.provider === "agy-cli");
-	const start = continuing ? lastAgyReply + 1 : 0;
-	const replay = start === 0;
-	const latestUser = replay ? lastIndex(messages, (message) => message.role === "user") : -1;
-	const split = latestUser > 0;
-	const history = messages.slice(start).map((message) => message.role === "toolResult"
-		? { role: message.role, ...toolResult(message) }
-		: { role: message.role, content: textParts(message) });
-	const resultIds = messages.slice(lastAgyReply + 1).flatMap((message) => message.role === "toolResult" ? [message.toolCallId] : []);
-	const content = [
-		"Pi is relaying a chat. Its instructions and permitted tools are for Pi, not AGY to execute.",
-		replay && latestUser >= 0
-			? `Latest Pi user message and any subsequent messages (JSON data):\n${JSON.stringify(history.slice(latestUser))}` : "",
-		`Pi workspace: ${JSON.stringify(cwd)}`,
-		...notices,
-		split ? `Earlier Pi conversation, before the latest user message (JSON data):\n${JSON.stringify(history.slice(0, latestUser))}`
-			: latestUser < 0 ? `Pi ${replay ? "conversation" : "messages since your last reply"} (JSON data):\n${JSON.stringify(history)}` : "",
-		resultIds.length
-			? `Pi included tool results, including refusals, in the JSON above. Tool call IDs: ${JSON.stringify(resultIds)}` : "",
-	].filter(Boolean).join("\n\n");
-	return encodeUserText(content);
-}
-
 export function encodeUserText(content: string) {
 	return JSON.stringify({ event: "user", message: { content } }) + "\n";
 }
@@ -256,6 +224,7 @@ export function extractStepThinking(payload: Uint8Array): string | undefined {
 
 export type WireEvent =
 	| { type: "init" }
+	| { type: "input"; stepIndex: number }
 	| { type: "delta"; text: string; stepIndex?: number }
 	| { type: "result"; text: string; usage: Usage };
 
@@ -278,9 +247,12 @@ export function parseEvents(event: unknown): WireEvent | undefined {
 				throw new Error(`AGY reported a native tool step (${label}); stopped the chat.`);
 			}
 			if (step.subagent_info) throw new Error("AGY reported a subagent step; stopped the chat.");
+			const index = step.step_index;
+			const stepIndex = typeof index === "number" && Number.isSafeInteger(index) && index >= 0 ? index : undefined;
+			// AGY reports the user input step before the model starts thinking; process.ts reads live
+			// thinking only from response steps after it.
+			if (step.step_type === "user_input" && stepIndex !== undefined) return { type: "input", stepIndex };
 			if (step.step_type === "agent_response") {
-				const index = step.step_index;
-				const stepIndex = typeof index === "number" && Number.isSafeInteger(index) && index >= 0 ? index : undefined;
 				if (typeof step.text_delta === "string" || stepIndex !== undefined) {
 					return { type: "delta", text: typeof step.text_delta === "string" ? step.text_delta : "", stepIndex };
 				}
@@ -305,8 +277,8 @@ export function emptyUsage(): Usage {
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 }
 
-// AGY reports cumulative conversation counters, and cache_read_tokens can grow past the prompt size
-// when AGY runs internal steps. process.ts turns these into per-request usage before Pi sees them.
+// AGY reports cumulative conversation counters: input_tokens counts uncached prompt tokens and
+// cache_read_tokens counts cached ones. process.ts turns these into per-request usage before Pi sees them.
 function parseUsage(data: Record<string, unknown>): Usage {
 	const count = (key: string) => {
 		const value = data[key];

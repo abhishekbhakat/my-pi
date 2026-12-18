@@ -4,8 +4,10 @@ import {
 	type Api, type AssistantMessage, type Model, type ModelThinkingLevel, type SimpleStreamOptions, type TranscriptContext, type Usage,
 } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { openAgy, type AgyChat } from "#agy-cli-process";
-import { emptyUsage, encodeUserText, inputLine, object, parseToolReply, toolCatalog, trailingToolResults, TURN_MS } from "#agy-cli-wire";
+import { openAgy, type AgyChat, type AgyReply, type AgyRequest } from "#agy-cli-process";
+import { liveReply, visiblePrefix } from "#agy-cli-progress";
+import { byteLength, inputContent, PART_BYTES, sendParts } from "#agy-cli-seed";
+import { emptyUsage, encodeUserText, object, parseToolReply, toolCatalog, trailingToolResults, TURN_MS } from "#agy-cli-wire";
 
 const PROVIDER = "agy-cli";
 const CARBON_LEVELS = {
@@ -101,12 +103,12 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 			content: [], timestamp: Date.now(), stopReason: "stop", usage: emptyUsage(),
 		};
 		const controller = new AbortController();
-		const sources = [controller.signal, AbortSignal.timeout(TURN_MS)];
-		if (options?.signal) sources.push(options.signal);
-		const signal = AbortSignal.any(sources);
+		const signal = options?.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
+		let timedOut = false;
 		let chat: AgyChat | undefined;
 		let opening: Promise<AgyChat> | undefined;
 		let ownsMain = false;
+		let phase: string | undefined;
 		function release() {
 			active.delete(controller);
 			if (ownsMain) {
@@ -114,33 +116,31 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 				busy = false;
 			}
 		}
-		function thinking(text?: string) {
-			if (!text) return;
-			const contentIndex = output.content.length;
-			const part = { type: "thinking" as const, thinking: "" };
-			output.content.push(part);
-			stream.push({ type: "thinking_start", contentIndex, partial: output });
-			part.thinking = text;
-			stream.push({ type: "thinking_delta", contentIndex, delta: text, partial: output });
-			stream.push({ type: "thinking_end", contentIndex, content: text, partial: output });
+		// Main turns show AGY's phase in Pi's working line. Pass nothing to restore the default.
+		function progress(message?: string) {
+			if (message === phase || (message !== undefined && !ownsMain)) return;
+			phase = message;
+			try { session?.ui.setWorkingMessage(message); } catch { /* Some run modes have no working line. */ }
 		}
-		function answer(text: string) {
-			if (!text) return;
-			const contentIndex = output.content.length;
-			const part = { type: "text" as const, text: "" };
-			output.content.push(part);
-			stream.push({ type: "text_start", contentIndex, partial: output });
-			part.text = text;
-			stream.push({ type: "text_delta", contentIndex, delta: text, partial: output });
-			stream.push({ type: "text_end", contentIndex, content: text, partial: output });
+		// Each AGY request gets its own time limit, so delivery in parts does not share one budget.
+		async function timed<T>(work: (requestSignal: AbortSignal) => Promise<T>): Promise<T> {
+			const timer = new AbortController();
+			const id = setTimeout(() => {
+				timedOut = true;
+				timer.abort(new Error("AGY chat timed out."));
+			}, TURN_MS);
+			try { return await work(AbortSignal.any([signal, timer.signal])); }
+			finally { clearTimeout(id); }
 		}
 		const run = async () => {
 			signal.throwIfAborted();
 			const ctx = session;
+			const cwd = ctx?.cwd ?? process.cwd();
 			const standalone = typeof options?.metadata?.capability === "string" || options?.disableContinuation || options?.toolChoice === "none";
 			const tools = standalone ? [] : getCurrentTools(context.messages);
 			const catalog = toolCatalog(tools);
 			const instructions = getCurrentSystemPrompt(context.messages);
+			const instructionsNotice = `Pi workspace instructions:\n${instructions}`;
 			if (!standalone) {
 				if (busy) throw new Error("AGY chat already has an active Pi turn.");
 				ownsMain = busy = true;
@@ -161,10 +161,12 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 				await closeChat(connection.chat);
 				connection = undefined;
 			}
-			if (connection && connection.key !== key) {
+			if (connection && (connection.key !== key || connection.chat.suspended)) {
 				if (connection.seeded && connection.chat.switchModel) {
-					chat = connection.chat;
-					await connection.chat.switchModel(key, signal);
+					const resuming = connection.chat;
+					chat = resuming;
+					progress(resuming.suspended ? "AGY: resuming conversation" : "AGY: switching model");
+					await timed((requestSignal) => resuming.switchModel!(key, requestSignal));
 					signal.throwIfAborted();
 					connection.key = key;
 				} else {
@@ -175,55 +177,78 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 			}
 			if (!connection) {
 				signal.throwIfAborted();
+				progress("AGY: starting");
 				opening = launch(key, signal);
 				chat = await opening;
 				signal.throwIfAborted();
 				connection = { modelId: model.id, key, chat, seeded: false };
 				if (!standalone) mainChat = connection;
 			}
-			chat = connection.chat;
+			const current = connection;
+			chat = current.chat;
+			const request: Omit<AgyRequest, "line" | "signal"> = {
+				onEvent: options?.onProviderStreamEvent ? (event) => options.onProviderStreamEvent!(event, model) : undefined,
+				onConversationStart: !standalone && ctx
+					? (id) => ctx.ui.notify(`agy --conversation=${id}`, "warning") : undefined,
+			};
+			const ask = (text: string, extra?: Partial<AgyRequest>) => timed((requestSignal) =>
+				current.chat.ask({ ...request, ...extra, line: encodeUserText(text), signal: requestSignal }));
 			let correction: string | undefined;
 			stream.push({ type: "start", partial: output });
 			for (;;) {
 				const notices: string[] = [];
-				if (connection.instructions !== instructions) notices.push(`Pi workspace instructions:\n${instructions}`);
-				if (connection.catalog !== catalog) notices.push(catalog);
-				const plannedLine = correction
-					? encodeUserText([
+				if (current.instructions !== instructions) notices.push(instructionsNotice);
+				if (current.catalog !== catalog) notices.push(catalog);
+				let planned = correction
+					? [
 						`Pi did not run any actions from your last reply. ${correction} Send a corrected fenced JSON action block, or respond in plain text.`,
 						...notices,
-					].join("\n\n"))
-					: inputLine(context, ctx?.cwd ?? process.cwd(), notices, connection.seeded);
-				let line = plannedLine;
-				const replacement = await options?.onPayload?.(JSON.parse(line), model);
+					].join("\n\n")
+					: inputContent(context, cwd, notices, current.seeded);
+				// Delivered in parts, the latest user message goes last, next to the request to answer it.
+				if (!correction && byteLength(planned) > PART_BYTES) planned = inputContent(context, cwd, notices, current.seeded, true);
+				let text = planned;
+				const replacement = await options?.onPayload?.(JSON.parse(encodeUserText(planned)), model);
 				if (replacement !== undefined) {
 					const envelope = object(replacement);
-					const text = object(envelope?.message)?.content;
-					if (envelope?.event !== "user" || typeof text !== "string") throw new Error("Invalid replacement AGY user message.");
-					line = encodeUserText(text);
+					const content = object(envelope?.message)?.content;
+					if (envelope?.event !== "user" || typeof content !== "string") throw new Error("Invalid replacement AGY user message.");
+					text = content;
 				}
 				signal.throwIfAborted();
-				const reply = await chat.ask({
-					line, signal,
-					onEvent: options?.onProviderStreamEvent ? (event) => options.onProviderStreamEvent!(event, model) : undefined,
-					onConversationStart: !standalone && ctx
-						? (id) => ctx.ui.notify(`agy --conversation=${id}`, "warning") : undefined,
+				const seeded = current.seeded;
+				const final = await sendParts(text, async (part) => {
+					const ack = await ask(part);
+					addUsage(output.usage, ack.usage);
+					return ack;
+				}, (index, count) => progress(`AGY: sending Pi history part ${index} of ${count}`));
+				const live = liveReply(stream, output);
+				progress("AGY: thinking");
+				const reply: AgyReply = await ask(final, {
+					// Only a seeded single-message request can resume after an abort; a partial delivery restarts.
+					resumable: !standalone && seeded && final === text,
+					onThinking: live.thinking,
+					onDelta: (delta) => {
+						progress("AGY: writing reply");
+						live.delta(delta);
+					},
 				});
 				signal.throwIfAborted();
 				addUsage(output.usage, reply.usage);
 				if (chat.closed) throw new Error("AGY chat closed before the turn finished.");
-				connection.seeded = true;
+				current.seeded = true;
 				// A replacement can omit or override either block. Resend both after a changed payload.
-				connection.instructions = line === plannedLine ? instructions : undefined;
-				connection.catalog = line === plannedLine ? catalog : undefined;
+				current.instructions = text === planned ? instructions : undefined;
+				current.catalog = text === planned ? catalog : undefined;
 				const action = standalone ? undefined : parseToolReply(reply.text, tools);
 				if (action?.kind === "invalid" && turn.corrections < 2) {
 					turn.corrections += 1;
 					correction = action.reason;
+					live.finish(reply.thinking, visiblePrefix(reply.text).trimEnd());
 					continue;
 				}
 				if (action?.kind === "tools") {
-					thinking([reply.thinking, action.prose].filter(Boolean).join("\n\n"));
+					live.finish(reply.thinking, action.prose);
 					turn.lastCallIds = new Set(action.calls.map(({ id }) => id));
 					for (const call of action.calls) {
 						const contentIndex = output.content.length;
@@ -233,8 +258,7 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 					}
 					output.stopReason = "toolUse";
 				} else {
-					thinking(reply.thinking);
-					answer(reply.text);
+					live.finish(reply.thinking, reply.text);
 				}
 				if (standalone) void closeChat(chat);
 				release();
@@ -243,14 +267,19 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy) {
 			}
 		};
 		void run().catch((error: unknown) => {
-			const timedOut = sources[1].aborted && !controller.signal.aborted && !options?.signal?.aborted;
-			output.stopReason = signal.aborted && !timedOut ? "aborted" : "error";
-			output.errorMessage = timedOut ? "AGY chat timed out." : error instanceof Error ? error.message : "AGY chat failed.";
-			if (mainChat?.chat === chat) mainChat = undefined;
-			if (chat) void closeChat(chat, error instanceof Error ? error : undefined);
+			output.stopReason = signal.aborted ? "aborted" : "error";
+			output.errorMessage = timedOut && !signal.aborted ? "AGY chat timed out." : error instanceof Error ? error.message : "AGY chat failed.";
+			// A suspended chat keeps its AGY conversation, and the next turn resumes it with --conversation.
+			if (chat && !chat.suspended) {
+				if (mainChat?.chat === chat) mainChat = undefined;
+				void closeChat(chat, error instanceof Error ? error : undefined);
+			}
 			release();
 			stream.push({ type: "error", reason: output.stopReason, error: output });
-		}).finally(() => stream.end());
+		}).finally(() => {
+			progress();
+			stream.end();
+		});
 		return stream;
 	}
 

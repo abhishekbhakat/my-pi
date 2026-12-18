@@ -5,6 +5,8 @@
   "imports": {
     "#agy-cli": "./index.ts",
     "#agy-cli-process": "./process.ts",
+    "#agy-cli-progress": "./progress.ts",
+    "#agy-cli-seed": "./seed.ts",
     "#agy-cli-transport": "./transport.ts",
     "#agy-cli-wire": "./wire.ts"
   }
