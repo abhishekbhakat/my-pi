@@ -112,6 +112,7 @@
     "booleanGuy": "hal-x/thx-01",
     "prune": "hal-x/thx-01",
     "compaction": "hal-x/thx-01",
-    "guard": "hal-x/thx-01"
+    "guard": "hal-x/thx-01",
+    "goal": "hal-x/thx-01"
   }
 }
