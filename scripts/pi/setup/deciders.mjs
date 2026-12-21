@@ -3,7 +3,7 @@ import path from "node:path";
 import { exists } from "../fs/read-write.mjs";
 import { SetupAbort } from "../errors.mjs";
 
-export const DECIDER_ROLES = ["booleanGuy", "prune", "compaction", "guard"];
+export const DECIDER_ROLES = ["booleanGuy", "prune", "compaction", "guard", "goal"];
 
 const ENV_KEYS = {
   typesafe: ["TYPESAFE_API_KEY"],
