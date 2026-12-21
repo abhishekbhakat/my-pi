@@ -1,6 +1,6 @@
 # AGY CLI chat relay
 
-Select `agy-cli/gemini-4-neon`, `agy-cli/gemini-4-carbon`, or `agy-cli/gemini-4-hydrogen` in Pi. Use Pi's thinking picker to select the AGY variant. All three models offer `low`, `medium`, and `high`; Neon and Hydrogen also offer `xhigh`. Pi passes the variant as `--model` without an `--effort` flag.
+Select `agy-cli/gemini-4-neon`, `agy-cli/gemini-4-carbon`, or `agy-cli/gemini-helium` in Pi. Use Pi's thinking picker to select the AGY variant. All three models offer `low`, `medium`, and `high`; Neon and Helium also offer `xhigh`. Pi passes the variant as `--model` without an `--effort` flag.
 
 ## Tool requests
 
