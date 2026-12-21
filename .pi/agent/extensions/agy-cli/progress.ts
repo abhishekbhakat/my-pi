@@ -117,8 +117,9 @@ export function liveReply(stream: AssistantMessageEventStream, output: Assistant
 		},
 		finish(thinking, text) {
 			if (thinking) {
-				if (thinkingOpen || !thinkingPart) growThinking(thinking);
-				else if (thinking.startsWith(thinkingPart.thinking)) thinkingPart.thinking = thinking;
+				// Skip late thinking once reply text has opened so blocks never render out of order or shift contentIndex.
+				if (thinkingOpen || (!thinkingPart && !textPart)) growThinking(thinking);
+				else if (thinkingPart && thinking.startsWith(thinkingPart.thinking)) thinkingPart.thinking = thinking;
 			}
 			closeThinking();
 			if (text) growText(text);

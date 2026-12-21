@@ -34,8 +34,10 @@ type Call = {
 	stepIndex?: number;
 	/** Index of this request's user input step, which AGY reports before the model starts thinking. */
 	inputStep?: number;
+	hasReplyText: boolean;
 	bytes: number;
 	poll?: ReturnType<typeof setInterval>;
+	checkThinking?: () => void;
 	resolve: (reply: AgyReply) => void;
 	reject: (error: Error) => void;
 	abort: () => void;
@@ -94,16 +96,25 @@ export function connectAgy(
 		const onThinking = current.request.onThinking;
 		if (!id || !onThinking) return;
 		let last = "";
-		current.poll = setInterval(() => {
-			// Wait for AGY to report this request's user input step. Response steps after it belong to
-			// this request; earlier ones belong to earlier requests, including an aborted one.
-			if (call !== current || current.inputStep === undefined) return;
+		const checkThinking = () => {
+			// Wait for AGY to report this request's user input or response step. Steps after
+			// inputStep belong to this request; earlier ones belong to earlier requests, including an aborted one.
+			if (call !== current) return;
+			if (current.stepIndex === undefined && current.inputStep === undefined) return;
 			let text: string | undefined;
-			try { text = readThinking(id, undefined, current.inputStep); } catch { return; }
+			try {
+				text = current.stepIndex !== undefined
+					? readThinking(id, current.stepIndex)
+					: readThinking(id, undefined, current.inputStep);
+			} catch {
+				return;
+			}
 			if (!text || text === last) return;
 			last = text;
 			onThinking(text);
-		}, THINKING_POLL_MS);
+		};
+		current.checkThinking = checkThinking;
+		current.poll = setInterval(checkThinking, THINKING_POLL_MS);
 		current.poll.unref?.();
 	}
 	function close(reason = new Error("AGY chat closed.")) {
@@ -186,6 +197,10 @@ export function connectAgy(
 					if (event.type === "delta") {
 						if (event.stepIndex !== undefined) current.stepIndex = event.stepIndex;
 						if (event.text) {
+							if (!current.hasReplyText) {
+								current.checkThinking?.();
+								if (event.text.trim()) current.hasReplyText = true;
+							}
 							current.deltas.push(event.text);
 							current.request.onDelta?.(event.text);
 						}
@@ -277,7 +292,7 @@ export function connectAgy(
 					if (request.resumable) suspend(reason);
 					else void close(reason).catch(() => {});
 				};
-				const current = { request, deltas: [], bytes: 0, resolve, reject, abort };
+				const current: Call = { request, deltas: [], hasReplyText: false, bytes: 0, resolve, reject, abort };
 				call = current;
 				request.signal.addEventListener("abort", abort, { once: true });
 				if (ready) {
