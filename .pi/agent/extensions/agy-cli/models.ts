@@ -7,7 +7,7 @@ const EXTENDED_LEVELS = { ...CARBON_LEVELS, xhigh: "xhigh" };
 export const MODEL_LEVELS = new Map<string, Record<ModelThinkingLevel, string | null>>([
 	["gemini-4-neon", EXTENDED_LEVELS],
 	["gemini-4-carbon", CARBON_LEVELS],
-	["gemini-4-hydrogen", EXTENDED_LEVELS],
+	["gemini-helium", EXTENDED_LEVELS],
 ]);
 
 /**

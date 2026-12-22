@@ -21,7 +21,7 @@
     "muse/muse-spark-1.3-contributor": "medium",
     "agy-cli/gemini-4-neon": "low",
     "agy-cli/gemini-4-carbon": "low",
-    "agy-cli/gemini-4-hydrogen": "low",
+    "agy-cli/gemini-helium": "low",
     "google-ai-ultra/gemini-4-neon": "low"
   },
   "shellCommandPrefix": "export SKILLS=\"$HOME/.pi/agent/skills\"",
