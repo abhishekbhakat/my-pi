@@ -51,6 +51,8 @@ export function agentFile() {
 		"Copy exact argument values into args and put no commentary inside the block. Group independent actions and wait for Pi to return their results together.",
 		"Example, when read is available:",
 		'```json\n{"tool":"read","args":{"path":"README.md"}}\n```',
+		"Multiple actions (keep [ inside the fence; never emit [ or extra brackets outside the fence):",
+		'```json\n[{"tool":"read","args":{"path":"README.md"}},{"tool":"read","args":{"path":"Makefile"}}]\n```',
 		"Answer, report progress, or ask the human a question in plain text without a fenced JSON block. Do the same when no Pi tools are available.",
 		"Skip reads that will not affect the outcome, and summarize when you have enough information.",
 		"Use the latest Pi workspace instructions and tool definitions in this chat.",
@@ -116,6 +118,17 @@ function matchesJsonType(value: unknown, type: unknown): boolean {
 	}
 }
 
+/** Matches a lone `[` line that some models emit right before a fenced tool-call array. */
+export const STRAY_OPEN_BRACKET = /^ {0,3}\[[ \t]*\r?$/;
+
+function trimActionProse(raw: string): string {
+	const trimmed = raw.trimEnd();
+	const lineStart = trimmed.lastIndexOf("\n") + 1;
+	return STRAY_OPEN_BRACKET.test(trimmed.slice(lineStart))
+		? trimmed.slice(0, lineStart).trimEnd()
+		: trimmed;
+}
+
 export function parseToolReply(text: string, tools: readonly Tool[]): ToolReply {
 	const blocks: { open: number; start: number; end: number; close: number }[] = [];
 	let fence: { marker: string; open: number; start: number; action: boolean } | undefined;
@@ -169,7 +182,7 @@ export function parseToolReply(text: string, tools: readonly Tool[]): ToolReply 
 			calls.push({ type: "toolCall", id: `agy-tool-${randomUUID()}`, name: tool.name, arguments: args as JsonObject });
 		}
 	}
-	return { kind: "tools", calls, prose: text.slice(0, blocks[first].open).trimEnd() };
+	return { kind: "tools", calls, prose: trimActionProse(text.slice(0, blocks[first].open)) };
 }
 
 export function encodeUserText(content: string) {

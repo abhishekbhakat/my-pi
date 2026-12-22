@@ -8,6 +8,10 @@
     "--transport",
     "http-only",
     "--auth-timeout",
-    "300"
+    "300",
+    "--client-metadata-url",
+    "https://pi.dev/oauth/client.json",
+    "--callback-path",
+    "/callback"
   ]
 }

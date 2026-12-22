@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { AssistantMessage, AssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { CONVERSATION_ID, MAX_WIRE_BYTES } from "#agy-cli-transport";
-import { extractStepThinking, object } from "#agy-cli-wire";
+import { extractStepThinking, object, STRAY_OPEN_BRACKET } from "#agy-cli-wire";
 
 function openConversation(conversationId: string) {
 	const path = join(homedir(), ".gemini", "antigravity-cli", "conversations", `${conversationId}.db`);
@@ -39,19 +39,30 @@ export function readStepThinking(conversationId: string, stepIndex?: number, aft
 }
 
 const FENCE_LINE = /^ {0,3}(?:`{3,}|~{3,})/;
-const PARTIAL_FENCE = /^ {0,3}[`~]{0,2}$/;
+const PARTIAL_FENCE = /^ {0,3}[`~]{0,2}\r?$/;
 
 /**
  * Return the part of streamed reply text that is safe to show before the reply ends. Pi holds back
- * everything from the first fence line, because a trailing fenced JSON block is a tool request.
+ * everything from the first fence line, because a trailing fenced JSON block is a tool request, and
+ * holds a trailing lone `[` line (plus following blank lines) until a non-blank, non-fence line arrives.
  */
 export function visiblePrefix(text: string): string {
 	let start = 0;
+	let held: number | undefined;
 	for (;;) {
 		const end = text.indexOf("\n", start);
 		const line = end < 0 ? text.slice(start) : text.slice(start, end);
-		if (FENCE_LINE.test(line)) return text.slice(0, start);
-		if (end < 0) return PARTIAL_FENCE.test(line) ? text.slice(0, start) : text;
+		if (FENCE_LINE.test(line)) return text.slice(0, held ?? start);
+		if (end < 0) {
+			if (held !== undefined && (!line.trim() || PARTIAL_FENCE.test(line))) return text.slice(0, held);
+			if (STRAY_OPEN_BRACKET.test(line) || PARTIAL_FENCE.test(line)) return text.slice(0, start);
+			return text;
+		}
+		if (held !== undefined) {
+			if (line.trim()) held = STRAY_OPEN_BRACKET.test(line) ? start : undefined;
+		} else if (STRAY_OPEN_BRACKET.test(line)) {
+			held = start;
+		}
 		start = end + 1;
 	}
 }
@@ -117,8 +128,9 @@ export function liveReply(stream: AssistantMessageEventStream, output: Assistant
 		},
 		finish(thinking, text) {
 			if (thinking) {
-				if (thinkingOpen || !thinkingPart) growThinking(thinking);
-				else if (thinking.startsWith(thinkingPart.thinking)) thinkingPart.thinking = thinking;
+				// Skip late thinking once reply text has opened so blocks never render out of order or shift contentIndex.
+				if (thinkingOpen || (!thinkingPart && !textPart)) growThinking(thinking);
+				else if (thinkingPart && thinking.startsWith(thinkingPart.thinking)) thinkingPart.thinking = thinking;
 			}
 			closeThinking();
 			if (text) growText(text);
