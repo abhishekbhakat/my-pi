@@ -25,6 +25,7 @@ export const SKILL_GROUPS = {
     "android-reverse-engineering",
     "anthropic-skills",
     "atlassian",
+    "blood",
     "cloudflare",
     "diagram-design",
     "fastino-gliner",
