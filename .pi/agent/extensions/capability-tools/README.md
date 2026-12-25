@@ -10,6 +10,10 @@ At invocation, coder copies the entire active session branch into a private chil
 
 The driver can pass `skills: ["coding", "cloudflare"]` to `coder` by name. Omit `skills` to send none. Include `coding` when assigning code changes, and add stack skills when the task needs them. Pi resolves the names against the parent session's discovered skills and rejects unknown names. The child's skill catalog lists only the selected skills, which coder reads as needed. The branch snapshot can still include skill content from earlier conversation turns.
 
+Use `/gitout readonly` in the parent to switch the current session and new coder runs to read-only Git (queries only). Choose `allow` for unrestricted Git commands, `no-stage` (default) to block staging and unstaging, or `deny` to block Git commands. Enforcement applies immediately to `bash` and `jobs spawn` commands in the current session and in new coder runs. Running children keep their starting mode. Set `GITOUT_CHILD_ONLY=1` in the environment before starting Pi to enforce only in coder children.
+
+For one run, pass `gitout: "readonly"` to the coder tool. This takes priority over an optional `gitout: readonly` setting in the header of `capabilities/coder.md`, which takes priority over the session mode. Coder passes the override through `GITOUT_MODE` in the child process alone. Gitout checks `bash` and `jobs spawn` calls; Git run inside scripts or aliases is not inspected. Other capability helpers have no Bash tool.
+
 The child loads the usual Pi extensions, including permission guards, and enables `codemode`. Calls from codemode use the same tool validation and permission hooks as direct calls. The child cannot call capability delegates or MCP tools. Coder runs through Pi RPC. The parent declines child approval and input dialogs, shows the block in the live widget, and leaves the driver to handle it. Coder does not receive extra permissions. Child shell jobs wait for completion before coder can finish. The child inherits branch-recorded YOLO state but does not enable it. `yolo` is a read-only status tool.
 
 ## Live collaborative coder

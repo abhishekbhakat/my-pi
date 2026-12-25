@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { CapabilityDef } from "./types";
+import { GITOUT_MODES, type CapabilityDef, type GitoutToolMode } from "./types";
 
 export const DEFAULT_IGNORE_PATHS = [
 	"**/*.lock",
@@ -75,6 +75,16 @@ function asList(value: string | boolean | number | undefined): string[] {
 		: [];
 }
 
+function gitoutMode(raw: string): GitoutToolMode | undefined {
+	const mode = raw.trim().toLowerCase();
+	switch (mode) {
+		case "block": return "deny";
+		case "read-only": return "readonly";
+		case "no-staging": return "no-stage";
+		default: return GITOUT_MODES.find(value => value === mode);
+	}
+}
+
 function dedupe(values: string[]): string[] {
 	return [...new Set(values)];
 }
@@ -112,6 +122,7 @@ export function parseCapabilityFile(filePath: string): CapabilityDef | null {
 		return {
 			name,
 			toolName,
+			gitout: toolName === "coder" ? gitoutMode(asString(frontmatter.gitout)) : undefined,
 			label,
 			description,
 			model,

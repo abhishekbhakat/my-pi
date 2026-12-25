@@ -4,8 +4,10 @@ import * as path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { repairCoderTranscript } from "#capability-snapshot";
 import { coderEvent, type CoderChannel } from "#capability-coder-progress";
+import type { GitoutToolMode } from "#capability-types";
 
 export interface CoderRpcOptions {
+	gitout?: GitoutToolMode;
 	cwd: string;
 	model: string;
 	thinking: string;
@@ -64,7 +66,7 @@ export default function (pi) {
 				"--system-prompt", path.join(directory, "system.md"), "--tools", CHILD_TOOLS, "--no-mcp",
 				"--no-skills", ...skillPaths.flatMap(file => ["--skill", file]), "--extension", preflight,
 			], {
-				cwd: options.cwd, env: { ...process.env, PI_CAPABILITY_CHILD: "1" },
+				cwd: options.cwd, env: { ...process.env, ...(options.gitout ? { GITOUT_MODE: options.gitout } : {}), PI_CAPABILITY_CHILD: "1" },
 				stdio: ["pipe", "pipe", stderr], detached: process.platform !== "win32",
 			});
 			const finish = () => {
