@@ -115,7 +115,7 @@ setup    Interactive provider/auth bootstrap; writes userprofile.json (see setup
 --config-only  Config copy only; no bun CLI setup, no pi update
 --no-profile   Install without applying userprofile.json
 --super-dev    Include super-dev skills on top of coder (default: coder only)
---browser      Include browser skills on top of coder (browser-use, tinyfish, lightpanda, surf, xurl, monid-sft)
+--browser      Include browser skills on top of coder (blood-browser, browser-use, tinyfish, surf, xurl, monid-sft)
 --skill-group  Exact comma-separated skill groups: coder, super-dev, browser
 -h HOST  Set models.json proxy origin on install
 -p       Prune repo files missing from live on sync

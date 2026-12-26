@@ -178,7 +178,7 @@ curl -sH "$H" https://api.example.com/a && curl -sH "$H" https://api.example.com
 
 - Use TinyFish (`tf`) for quick web searches (`tf search query "<q>" --pretty`) and URL text extraction (`tf fetch content get <url> [<url>...] --pretty`) when you do not need to interact with a page.
 - Use Surf CLI (`surf`) when working alongside the user in their browser, such as guiding them through a page or handing control back to them. Confirm the target tab before interacting with it.
-- Use Browser Use with local Lightpanda when you need to drive a browser yourself, such as for multi-step navigation, DOM inspection, or form testing. Follow the `browser-use` skill. If Lightpanda cannot handle the site or feature, report the limit. Do not switch to the user's browser or a cloud browser as a fallback.
+- Use Browser Use with local Blood Browser when you need to drive a browser yourself, such as for multi-step navigation, DOM inspection, or form testing. Follow the `browser-use` skill. If Blood Browser cannot handle the site or feature, report the limit. Do not switch to the user's browser or a cloud browser as a fallback.
 
 ## Helper tools
 

@@ -47,10 +47,10 @@ export const SKILL_GROUPS = {
     "zoho-mcp",
   ],
   browser: [
+    "blood-browser",
     "browser-use",
     "browser-use-cloud",
     "jev-ultrafast",
-    "lightpanda-agent-skill",
     "monid-sft",
     "surf",
     "tinyfish",
