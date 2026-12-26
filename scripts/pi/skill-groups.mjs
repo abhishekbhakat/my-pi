@@ -35,6 +35,7 @@ export const SKILL_GROUPS = {
     "mcp-to-skill",
     "notion",
     "obsidian",
+    "one",
     "ontology",
     "pi-durable-decisions",
     "rex",
