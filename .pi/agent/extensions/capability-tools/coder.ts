@@ -15,7 +15,7 @@ export function startCoder(background: CapabilityBackground, def: CapabilityDef,
 	const task = [input.task, input.paths?.length ? `Assigned paths:\n${input.paths.join("\n")}` : ""].filter(Boolean).join("\n\n");
 	const thinking = def.reasoningEffort ?? "high";
 	return background.start("coder", ctx, (signal, directory, channel) => runCoderChild({
-		cwd: snapshot.cwd, model: def.model, thinking,
+		cwd: snapshot.cwd, model: def.model, thinking, gitout: input.gitout ?? def.gitout,
 		session, systemPrompt, task, directory, signal, channel, skillPaths: skills.map(skill => skill.filePath),
 	}), { model: def.model, effort: thinking });
 }

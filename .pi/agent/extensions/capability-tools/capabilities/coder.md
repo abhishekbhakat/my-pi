@@ -6,7 +6,7 @@ description: Delegate code changes to a smart model in background. Takes a full 
 model: anthropic/claude-opus-5-5
 reasoningEffort: medium
 promptSnippet: Delegate code writing with full branch context; returns background run ID
-promptGuidelines: Use coder for bounded code changes with explicit acceptance checks|Pass coding in skills when assigning code changes; add only stack skills the task needs|Coder edits the current workspace; do not edit its assigned files until completion|Keep working on independent reads or planning while coder runs|Wait for actual completion before claiming implementation or verification succeeded|Use capability_jobs to inspect or stop runs
+promptGuidelines: Use coder for bounded code changes with explicit acceptance checks|Pass gitout (allow, no-stage, readonly, deny) to override Git permissions for one run|Pass coding in skills when assigning code changes; add only stack skills the task needs|Coder edits the current workspace; do not edit its assigned files until completion|Keep working on independent reads or planning while coder runs|Wait for actual completion before claiming implementation or verification succeeded|Use capability_jobs to inspect or stop runs
 ---
 You are the coding delegate for the parent agent. You share its working directory.
 

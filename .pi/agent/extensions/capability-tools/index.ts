@@ -11,7 +11,7 @@ import { BOOLEAN_GUY_DEF, BOOLEAN_GUY_SCHEMA, executeBooleanGuy } from "./boolea
 import { loadCapabilityDefs } from "./definitions";
 import { applyCapabilityPrune } from "./prune";
 import { executeCapability } from "./runner";
-import type { CapabilityDef, CapabilityToolInput } from "./types";
+import { GITOUT_MODES, type CapabilityDef, type CapabilityToolInput } from "./types";
 
 const DEFAULT_PATHS_DESCRIPTION = "Relevant file or directory path";
 const SCOUT_PATHS_DESCRIPTION =
@@ -49,6 +49,9 @@ function registerCapabilityTool(pi: ExtensionAPI, def: CapabilityDef, background
 		parameters: def.toolName === "coder" ? Type.Object({
 			task: Type.String({ minLength: 1, description: "Bounded code change, assigned files, and acceptance checks." }),
 			paths: Type.Optional(Type.Array(Type.String({ description: pathsDescription }))),
+			gitout: Type.Optional(Type.Union(GITOUT_MODES.map(mode => Type.Literal(mode)), {
+				description: "Git permissions for this run: allow, no-stage (no staging or unstaging), readonly (queries only), deny (no Git). Overrides coder.md and /gitout for this child only.",
+			})),
 			skills: selectedSkills("Names of parent session skills to expose. Omit for none. Include coding when writing or refactoring code."),
 		}) : capabilityInputSchema(pathsDescription, acceptsSkills),
 		execute: async (_callId, args, signal, onUpdate, ctx) => {

@@ -1,4 +1,9 @@
+export const GITOUT_MODES = ["allow", "no-stage", "readonly", "deny"] as const;
+export type GitoutToolMode = typeof GITOUT_MODES[number];
+
 export interface CapabilityDef {
+	/** Coder default overrides the session mode unless the call specifies gitout. */
+	gitout?: GitoutToolMode;
 	name: string;
 	toolName: string;
 	label: string;
@@ -38,6 +43,8 @@ export interface CapabilityDef {
 }
 
 export interface CapabilityToolInput {
+	/** Per-run override takes precedence over coder.md and the session mode. */
+	gitout?: GitoutToolMode;
 	task: string;
 	paths?: string[];
 	includeConversation?: boolean;
