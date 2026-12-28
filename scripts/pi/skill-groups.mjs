@@ -23,6 +23,7 @@ export const SKILL_GROUPS = {
   "super-dev": [
     "android-cli-build",
     "android-reverse-engineering",
+    "alphaxiv",
     "anthropic-skills",
     "atlassian",
     "blood",

@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "alphaxiv": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote@0.15.2",
+        "https://api.alphaxiv.org/mcp/v1",
+        "--transport",
+        "http-only",
+        "--static-oauth-client-metadata",
+        "{\"client_name\":\"Pi\",\"software_version\":\"${PI_VERSION}\"}"
+      ]
+    }
+  }
+}

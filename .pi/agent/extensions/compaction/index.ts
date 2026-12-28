@@ -7,13 +7,34 @@
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { compactLocal } from "./compact.ts";
+import { loadCompactionSummaryConfig, parseCompactionModelRef } from "./config.ts";
 
 export default function (pi: ExtensionAPI) {
 	pi.on("session_before_compact", async (event, ctx) => {
-		const model = ctx.model;
-		if (!model) return;
+		const currentModel = ctx.model;
+		if (!currentModel) return;
 
-		const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
+		const config = loadCompactionSummaryConfig();
+		let model = currentModel;
+		let thinkingLevel = ctx.thinkingLevel;
+		if (config.model) {
+			const parsed = parseCompactionModelRef(config.model);
+			const configuredModel = parsed ? ctx.modelRegistry.find(parsed.provider, parsed.modelId) : undefined;
+			if (configuredModel) {
+				model = configuredModel;
+				thinkingLevel = config.reasoningEffort ?? ctx.thinkingLevel;
+			} else {
+				ctx.ui.notify(`Compaction summary model ${config.model} is unavailable; using the current model`, "warning");
+			}
+		}
+
+		let auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
+		if (!auth.ok && model !== currentModel) {
+			ctx.ui.notify(`Compaction summary model ${config.model} has no auth; using the current model`, "warning");
+			model = currentModel;
+			thinkingLevel = ctx.thinkingLevel;
+			auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
+		}
 		if (!auth.ok) return;
 
 		try {
@@ -24,7 +45,7 @@ export default function (pi: ExtensionAPI) {
 				auth.headers,
 				event.customInstructions,
 				event.signal,
-				ctx.thinkingLevel,
+				thinkingLevel,
 				undefined,
 				auth.env,
 				undefined,

@@ -100,7 +100,7 @@ Usage:
 
 install  Copy repo .pi/agent -> ~/.pi/agent.
          If userprofile.json exists, merge it onto the copy in a temp staging
-         dir first (settings, deciders, capability models, auth api_keys). A
+         dir first (settings, deciders, capability models, compaction summary, auth api_keys). A
          missing or bad
          profile never blocks install; affected sections fall back to repo
          defaults with a warning.

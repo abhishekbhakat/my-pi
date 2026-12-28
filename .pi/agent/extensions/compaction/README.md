@@ -8,12 +8,28 @@ Pi still owns three things: the token threshold that triggers compaction, the cu
 
 | File         | Role                                                                                                          |
 | ------------ | ------------------------------------------------------------------------------------------------------------- |
-| `index.ts`   | `session_before_compact` hook, resolves model auth, calls `compactLocal`                                      |
+| `index.ts`   | `session_before_compact` hook, resolves the configured summary model and auth, calls `compactLocal`             |
+| `config.ts`  | Reads the optional fixed summary model from `compaction.json`                                                 |
 | `compact.ts` | Summary generation, split-turn merge, file tags. Forked from pi `dist/core/compaction/compaction.js`          |
 | `prompts.ts` | The Goal / Progress / Decisions prompt, the update prompt, the split-turn prompt                              |
 | `utils.ts`   | File list extraction, conversation serialization, tool-result truncation. Forked from pi `dist/core/compaction/utils.js` |
 | `prune.ts`   | Jev-based pruning of irrelevant tool pairs before summarization                                               |
 | `jev.ts`     | Minimal TypeSafe System One client (Noul questions only)                                                      |
+
+## Summary model
+
+By default, summaries use the current chat model and thinking level. The optional `compactionSummary` section in `userprofile.json` writes `compaction.json` during `make install`:
+
+```json
+{
+  "compactionSummary": {
+    "model": "muse/muse-ember-1.1",
+    "reasoningEffort": "low"
+  }
+}
+```
+
+The extension resolves that model for both manual and automatic compaction. Missing model registration or auth falls back to the current chat model with a warning. `deciders.roles.compaction` remains separate: it only controls tool-pair pruning before summarization.
 
 ## What changed from stock pi
 

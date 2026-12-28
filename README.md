@@ -44,7 +44,7 @@ make setup
 ```
 
 - **No lasting git branch, no clean-tree requirement.** Setup never writes tracked files: API keys go to repo `.pi/agent/auth.json` (gitignored, mode 600) and personalization to `userprofile.json` (gitignored). A dirty worktree is fine; your uncommitted edits stay untouched.
-- `make install` copies through a temp staging dir and merges `userprofile.json` there (settings, deciders, capability models). Your checkout stays clean so you can `git pull` on main. A missing or malformed profile never blocks install; affected sections fall back to repo defaults with a warning. `userprofile.json` is plain JSON and safe to edit by hand; re-run `make setup` to regenerate it.
+- `make install` copies through a temp staging dir and merges `userprofile.json` there (settings, deciders, capability models, compaction summary model). Your checkout stays clean so you can `git pull` on main. A missing or malformed profile never blocks install; affected sections fall back to repo defaults with a warning. `userprofile.json` is plain JSON and safe to edit by hand; re-run `make setup` to regenerate it.
 - Escape hatch: `make install ARGS="--no-profile"`.
 - Yes/no prompts default to `n`. Existing keys kept on Enter. Keys never echoed.
 - Needs a TTY. `make setup ARGS="--help"` prints usage.
@@ -71,6 +71,22 @@ Each role in `userprofile.json` accepts a model string or an object with `model`
 Roles are `scout`, `commit`, `coach`, `reviewer`, and `timeline`. Effort values are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`; provider support varies. String entries keep repository effort defaults. Legacy profiles without `commit` apply the `scout` selection to both code scout and commit-message helpers. An explicit `commit` entry configures commit messages separately. These overrides do not change chat-model effort in `settings.modelThinkingLevels`.
 
 `make setup` asks for a model and reasoning effort for each role. It uses valid existing profile choices as Enter defaults, including inherited scout choices for commit messages. With one enabled model, it skips model picks but still asks for all five effort levels. Setup saves explicit effort values, so later repository default changes do not replace them. Run `make install`, then `/reload`.
+
+### Compaction summary model
+
+Pin the model that writes manual and automatic compaction summaries with the optional `compactionSummary` section:
+
+```json
+{
+  "version": 1,
+  "compactionSummary": {
+    "model": "muse/muse-ember-1.1",
+    "reasoningEffort": "low"
+  }
+}
+```
+
+The model uses the same `provider/model` format as capabilities. `reasoningEffort` is optional and defaults to the session's current thinking level. Omit `compactionSummary` to keep using the current chat model. If the configured model or its auth is unavailable, compaction warns and uses the current chat model. Run `make install`, then `/reload` after changing this section.
 
 ## Testing
 

@@ -226,6 +226,35 @@ function applyCapabilitiesProfile(agentDir, capabilities) {
   };
 }
 
+/** Write the optional fixed model used to generate compaction summaries. */
+function applyCompactionSummaryProfile(agentDir, compactionSummary) {
+  if (!isPlainObject(compactionSummary)) throw new SetupAbort("compactionSummary section must be an object");
+  const next = {};
+  const applied = [];
+  const skipped = [];
+  for (const [key, value] of Object.entries(compactionSummary)) {
+    if (key === "model" && typeof value === "string") {
+      const ref = value.trim();
+      const slash = ref.indexOf("/");
+      if (slash > 0 && slash < ref.length - 1) {
+        next.model = ref;
+        applied.push(key);
+        continue;
+      }
+    }
+    if (key === "reasoningEffort" && THINKING_LEVELS.includes(value)) {
+      next.reasoningEffort = value;
+      applied.push(key);
+      continue;
+    }
+    skipped.push(key);
+  }
+  if (!next.model) throw new SetupAbort("compactionSummary.model must be a provider/model string");
+  const configPath = path.join(agentDir, "compaction.json");
+  writeAtomic(configPath, `${JSON.stringify(next, null, 2)}\n`);
+  return { applied, skipped };
+}
+
 /** Merge profile api_key entries onto the agent dir's auth.json. */
 function applyAuthProfile(agentDir, auth) {
   if (!isPlainObject(auth)) throw new SetupAbort("auth section must be an object");
@@ -323,6 +352,7 @@ export function applyUserProfile(
     ["settings", profile.settings, applySettingsProfile],
     ["deciders", profile.deciders, applyDecidersProfile],
     ["capabilities", profile.capabilities, applyCapabilitiesProfile],
+    ["compactionSummary", profile.compactionSummary, applyCompactionSummaryProfile],
     ["auth", profile.auth, applyAuthProfile],
     ["clarity", profile.clarity, applyClarityProfile],
   ];
