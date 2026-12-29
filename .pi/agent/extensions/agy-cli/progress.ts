@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { AssistantMessage, AssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { CONVERSATION_ID, MAX_WIRE_BYTES } from "#agy-cli-transport";
-import { extractStepThinking, object, STRAY_OPEN_BRACKET } from "#agy-cli-wire";
+import { closesFence, extractStepThinking, isPotentialActionFenceOpen, object, openFence, STRAY_OPEN_BRACKET, type FenceState } from "#agy-cli-wire";
 
 function openConversation(conversationId: string) {
 	const path = join(homedir(), ".gemini", "antigravity-cli", "conversations", `${conversationId}.db`);
@@ -38,27 +38,36 @@ export function readStepThinking(conversationId: string, stepIndex?: number, aft
 	}
 }
 
-const FENCE_LINE = /^ {0,3}(?:`{3,}|~{3,})/;
-const PARTIAL_FENCE = /^ {0,3}[`~]{0,2}\r?$/;
-
 /**
- * Return the part of streamed reply text that is safe to show before the reply ends. Pi holds back
- * everything from the first fence line, because a trailing fenced JSON block is a tool request, and
- * holds a trailing lone `[` line (plus following blank lines) until a non-blank, non-fence line arrives.
+ * Return the part of streamed reply text that is safe to show before the reply ends. Ordinary
+ * Markdown fences (including nested fences) stream normally; Pi holds back only from a top-level
+ * ```pi-actions fence (or an incomplete line that could still become one), plus an immediately
+ * preceding lone `[` line and blank lines.
  */
 export function visiblePrefix(text: string): string {
 	let start = 0;
 	let held: number | undefined;
+	let fence: FenceState | undefined;
 	for (;;) {
 		const end = text.indexOf("\n", start);
 		const line = end < 0 ? text.slice(start) : text.slice(start, end);
-		if (FENCE_LINE.test(line)) return text.slice(0, held ?? start);
+		if (fence) {
+			if (end < 0) return text;
+			if (closesFence(line, fence)) fence = undefined;
+			start = end + 1;
+			continue;
+		}
 		if (end < 0) {
-			if (held !== undefined && (!line.trim() || PARTIAL_FENCE.test(line))) return text.slice(0, held);
-			if (STRAY_OPEN_BRACKET.test(line) || PARTIAL_FENCE.test(line)) return text.slice(0, start);
+			if (held !== undefined && (!line.trim() || isPotentialActionFenceOpen(line))) return text.slice(0, held);
+			if (STRAY_OPEN_BRACKET.test(line) || isPotentialActionFenceOpen(line)) return text.slice(0, start);
 			return text;
 		}
-		if (held !== undefined) {
+		const opened = openFence(line);
+		if (opened) {
+			if (opened.action) return text.slice(0, held ?? start);
+			held = undefined;
+			fence = opened;
+		} else if (held !== undefined) {
 			if (line.trim()) held = STRAY_OPEN_BRACKET.test(line) ? start : undefined;
 		} else if (STRAY_OPEN_BRACKET.test(line)) {
 			held = start;

@@ -53,6 +53,7 @@ Thumbs.db
 # Tests (kept local except the plan tool smoke suite)
 tests/*
 !tests/plan.smoke.ts
+*.test.ts
 
 # PR Lens writes its previews here. They are rebuilt on demand.
 .pr-lens/

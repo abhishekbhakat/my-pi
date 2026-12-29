@@ -9,7 +9,7 @@ import { openAgy, type AgyChat, type AgyReply, type AgyRequest } from "#agy-cli-
 import { addUsage, CONTEXT_WINDOW, MAX_OUTPUT_TOKENS, MODEL_LEVELS, resolveAgyModel } from "#agy-cli-models";
 import { liveReply, visiblePrefix } from "#agy-cli-progress";
 import { byteLength, inputContent, PART_BYTES, sendParts } from "#agy-cli-seed";
-import { emptyUsage, encodeUserText, object, parseToolReply, toolCatalog, trailingToolResults, TURN_MS } from "#agy-cli-wire";
+import { ACTION_FENCE, emptyUsage, encodeUserText, object, parseToolReply, toolCatalog, trailingToolResults, TURN_MS } from "#agy-cli-wire";
 
 const PROVIDER = "agy-cli";
 
@@ -196,7 +196,7 @@ export function registerAgyCli(pi: ExtensionAPI, launch = openAgy, clear = () =>
 				if (current.catalog !== catalog) notices.push(catalog);
 				let planned = correction
 					? [
-						`Pi did not run any actions from your last reply. ${correction} Send a corrected fenced JSON action block, or respond in plain text.`,
+						`Pi did not run any actions from your last reply. ${correction} Send a corrected \`\`\`${ACTION_FENCE} JSON block, or respond in plain text.`,
 						...notices,
 					].join("\n\n")
 					: inputContent(context, cwd, notices, current.seeded);

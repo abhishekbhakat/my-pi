@@ -4,13 +4,13 @@ Select `agy-cli/gemini-4-neon`, `agy-cli/gemini-4-carbon`, or `agy-cli/gemini-he
 
 ## Tool requests
 
-AGY replies in text. To request a Pi tool, AGY ends its reply with one fenced JSON block containing a `{"tool", "args"}` object or an array of those objects for independent actions:
+AGY replies in text. To request a Pi tool, AGY ends its reply with one ```` ```pi-actions ```` fenced JSON block containing a `{"tool", "args"}` object or an array of those objects for independent actions:
 
-```json
+```pi-actions
 {"tool":"read","args":{"path":"README.md"}}
 ```
 
-Pi checks the batch against its active tool list and the declared argument requirements and types in `wire.ts`. Pi runs valid calls through its tool pipeline and returns the results, including refusals. Invalid blocks get up to two corrections per turn. If the block is still invalid, Pi shows AGY's last reply and runs none of its actions. A reply without an action block ends the turn as text. There is no tool-cycle cap.
+Ordinary Markdown code blocks (including ```` ```json ```` and tool-shaped examples) stay text and are not executed. Pi validates each requested action against its active tool list and the tool's full declared JSON Schema in `wire.ts` (without coercing values, filling defaults, or stripping fields). Pi runs valid calls through its tool pipeline and returns the results, including refusals. Invalid ```` ```pi-actions ```` blocks get up to two corrections per turn, and any failed check rejects the whole batch. If the block is still invalid, Pi shows AGY's last reply and runs none of its actions. A reply without a trailing ```` ```pi-actions ```` block ends the turn as text. There is no tool-cycle cap.
 
 ## Data and permissions
 
