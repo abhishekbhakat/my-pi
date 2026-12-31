@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "pangram": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote@0.15.2",
+        "https://mcp.pangram.com/mcp",
+        "--transport",
+        "http-only",
+        "--static-oauth-client-metadata",
+        "{\"client_name\":\"Pi\"}"
+      ]
+    }
+  }
+}

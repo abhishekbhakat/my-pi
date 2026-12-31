@@ -38,6 +38,7 @@ export const SKILL_GROUPS = {
     "obsidian",
     "one",
     "ontology",
+    "pangram",
     "pi-durable-decisions",
     "rex",
     "sarvamai-skills",
