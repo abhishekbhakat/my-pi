@@ -19,3 +19,6 @@
 [submodule ".pi/agent/skills/blood"]
 	path = .pi/agent/skills/blood
 	url = https://github.com/anomalyco/blood
+[submodule ".pi/agent/skills/humanizer"]
+	path = .pi/agent/skills/humanizer
+	url = https://github.com/blader/humanizer.git

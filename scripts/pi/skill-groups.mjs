@@ -10,6 +10,7 @@ export const SKILL_GROUPS = {
     "coding",
     "context7",
     "fsearch",
+    "humanizer",
     "markdown-table-justify",
     "pgx",
     "plan",
